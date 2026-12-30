@@ -1,0 +1,13 @@
+✔ parses SRT with BOM, CRLF and keeps cue line evidence (1.1613ms)
+✔ parses VTT identifiers and cue settings, then round-trips them (0.4878ms)
+✔ reports missing, extra, overlap, drift and reading-speed evidence (1.2835ms)
+✔ serializing with a shift never mutates the parsed track (0.1833ms)
+✔ malformed and empty input produces line-numbered parser errors (0.1969ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 93.8948

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self';">
+  <title>CueForge · 双轨字幕交付检查</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="mark">CF</span><div><strong>CueForge</strong><small>双轨字幕交付检查</small></div></div>
+    <div class="top-actions"><button id="sampleBtn" class="quiet">载入示例</button></div>
+  </header>
+  <main>
+    <section class="hero">
+      <div><p class="eyebrow">LOCAL · DETERMINISTIC · NO UPLOAD</p><h1>让两份字幕的时间线<br><em>对得上，也说得清。</em></h1><p class="lede">在浏览器本地比对参考轨和交付轨。CueForge 会解释每个漏 cue、额外 cue、漂移、重叠和阅读速度问题。</p></div>
+      <div class="hero-badge"><span>◆</span><b>文件留在设备内</b><small>不需要账号或网络</small></div>
+    </section>
+    <section class="drop-grid">
+      <label class="drop-card" id="refDrop"><span class="drop-kicker">01 · REFERENCE</span><strong id="refName">放入参考字幕</strong><small>SRT 或 WebVTT · 通常是原始对白</small><input id="refFile" type="file" accept=".srt,.vtt,text/plain"></label>
+      <div class="connector">↔</div>
+      <label class="drop-card" id="candDrop"><span class="drop-kicker">02 · DELIVERY</span><strong id="candName">放入交付字幕</strong><small>SRT 或 WebVTT · 待验收版本</small><input id="candFile" type="file" accept=".srt,.vtt,text/plain"></label>
+    </section>
+    <section class="controls" aria-label="检查参数">
+      <label>最大漂移 <input id="maxDrift" type="number" min="0" max="5000" step="50" value="500"><span>ms</span></label>
+      <label>阅读速度 <input id="maxCps" type="number" min="1" max="100" step="1" value="20"><span>字/秒</span></label>
+      <label>最小间隔 <input id="minGap" type="number" min="0" max="2000" step="10" value="80"><span>ms</span></label>
+      <button id="runBtn" class="primary" disabled>开始检查 <span>→</span></button>
+    </section>
+    <section id="emptyState" class="empty-state"><div class="empty-icon">＋</div><h2>选择两份字幕开始</h2><p>你也可以先载入示例，查看 CueForge 的审查结果。</p></section>
+    <section id="report" hidden>
+      <div class="summary-head"><div><p class="eyebrow">DELIVERY REPORT</p><h2 id="reportTitle">检查结果</h2></div><div class="report-actions"><button id="jsonBtn" class="quiet">导出 JSON</button><button id="csvBtn" class="quiet">导出问题表</button><button id="shiftBtn" class="primary">预览自动平移</button></div></div>
+      <div id="stats" class="stats"></div>
+      <div class="report-grid"><div class="timeline-panel"><div class="panel-head"><h3>时间线配对</h3><span id="pairHint"></span></div><div id="timeline" class="timeline"></div></div><div class="findings-panel"><div class="panel-head"><h3>需要处理</h3><span id="findingCount"></span></div><div id="findings" class="findings"></div></div></div>
+      <div id="shiftPreview" class="shift-preview" hidden><div><b>修正预览</b><span id="shiftText"></span></div><button id="downloadShift" class="primary">下载平移后的交付轨</button></div>
+    </section>
+  </main>
+  <footer><span>CueForge v0.1 · 离线运行</span><span>确定性配对 · 可追溯报告 · 不改写原文件</span></footer>
+  <script src="core.js"></script><script src="app.js"></script>
+</body></html>
