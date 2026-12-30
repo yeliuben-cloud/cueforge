@@ -1,127 +1,297 @@
 "use strict";
 
-// CueForge is intentionally dependency-free. The same core runs in Node tests
-// and in the browser, so every finding is deterministic and reproducible.
+// Shared by index.html, the downloadable offline build and the Node test suite.
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.CueForge = factory();
 })(this, function () {
-  const MAX_CUES = 10000;
-  const MAX_BYTES = 8 * 1024 * 1024;
-  const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+  const MAX_CUES = 10000, MAX_BYTES = 8 * 1024 * 1024;
+  const VERSION = "0.1.1";
+  const encoder = new TextEncoder();
+  // Source offsets are private. Reports and serialized analysis results need no raw source.
+  const sources = new WeakMap();
+  const defaults = Object.freeze({ maxCps: 20, minGap: 80, maxDrift: 500,
+    minDuration: 700, maxDuration: 8000, pairTolerance: 1500 });
 
-  function parseTime(value) {
-    const m = String(value).trim().replace(",", ".").match(/^(?:(\d+):)?(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?$/);
-    if (!m) throw Error("bad-time");
-    const h = Number(m[1] || 0), min = Number(m[2]), sec = Number(m[3]);
-    if (min > 59 || sec > 59) throw Error("bad-time");
-    return h * 3600000 + min * 60000 + sec * 1000 + Number((m[4] || "").padEnd(3, "0"));
+  function parseTime(value, vtt) {
+    const m = value.match(/^(?:(\d{2,}):)?([0-5]\d):([0-5]\d)([.,])(\d{3})$/);
+    if (!m || (vtt && m[4] !== ".")) throw Error("time");
+    const ms = Number(m[1] || 0) * 3600000 + Number(m[2]) * 60000 + Number(m[3]) * 1000 + Number(m[5]);
+    if (!Number.isSafeInteger(ms)) throw Error("time");
+    return ms;
   }
+
   function formatTime(ms, vtt = false) {
-    const n = Math.max(0, Math.round(ms));
-    const h = Math.floor(n / 3600000), min = Math.floor(n / 60000) % 60;
-    const sec = Math.floor(n / 1000) % 60, milli = n % 1000;
-    return String(h).padStart(2, "0") + ":" + String(min).padStart(2, "0") + ":" +
-      String(sec).padStart(2, "0") + (vtt ? "." : ",") + String(milli).padStart(3, "0");
+    const n = Math.round(ms);
+    if (!Number.isSafeInteger(n) || n < 0) throw Error("bad-time");
+    const two = v => String(v).padStart(2, "0");
+    return two(Math.floor(n / 3600000)) + ":" + two(Math.floor(n / 60000) % 60) + ":" +
+      two(Math.floor(n / 1000) % 60) + (vtt ? "." : ",") + String(n % 1000).padStart(3, "0");
   }
+
   function stripTags(text) {
-    return String(text).replace(/<[^>]*>/g, "").replace(/\{\\[^}]*\}/g, "");
+    return String(text).replace(/<[^<>\n]*>/g, "").replace(/\{\\[^{}]*\}/g, "");
   }
+  function characters(text) {
+    let count = 0;
+    for (const c of stripTags(text).replace(/\s/g, "")) count++;
+    return count;
+  }
+
   function parse(input, name = "subtitle") {
-    if (typeof input !== "string" || new TextEncoder().encode(input).length > MAX_BYTES) throw Error("too-large");
-    const text = input.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
-    const lines = text.split("\n"), vtt = /^WEBVTT(?:\s|$)/i.test(text);
-    const cues = [], errors = [];
-    let i = vtt ? 1 : 0;
-    while (i < lines.length) {
-      while (i < lines.length && !lines[i].trim()) i++;
-      if (i >= lines.length) break;
-      if (vtt && /^(NOTE|STYLE|REGION)(?:\s|$)/i.test(lines[i])) {
-        i++; while (i < lines.length && lines[i].trim()) i++; continue;
-      }
-      const startLine = i + 1;
-      let id = "";
-      if (!lines[i].includes("-->")) { id = lines[i].trim(); i++; }
-      if (i >= lines.length || !lines[i].includes("-->")) { errors.push({ line: startLine, code: "timing" }); while (i < lines.length && lines[i].trim()) i++; continue; }
-      const timing = lines[i].split("-->");
-      const startToken = timing[0].trim(), endToken = timing[1].trim().split(/\s+/)[0];
-      try {
-        const start = parseTime(startToken), end = parseTime(endToken);
-        i++; const body = [];
-        while (i < lines.length && lines[i].trim()) body.push(lines[i++]);
-        const textValue = body.join("\n");
-        cues.push({ id: id || String(cues.length + 1), start, end, text: textValue, line: startLine, settings: timing[1].trim().slice(endToken.length).trim() });
-      } catch { errors.push({ line: startLine, code: "time" }); i++; while (i < lines.length && lines[i].trim()) i++; }
+    if (typeof input !== "string" || input.length > MAX_BYTES || encoder.encode(input).length > MAX_BYTES)
+      throw Error("too-large");
+    const bom = input.startsWith("\uFEFF");
+    const vtt = /^\uFEFF?WEBVTT(?:[ \t\r\n]|$)/.test(input);
+    const cues = [], errors = [], stamps = [];
+    let block = [], inline = false, line = 0, order = -1, invalidEncoding = false;
+    function problem(at, code) {
+      if (errors.length >= MAX_CUES) throw Error("too-many");
+      errors.push({ line: at, code });
     }
-    if (!cues.length) errors.push({ line: 1, code: "empty" });
-    if (cues.length > MAX_CUES) throw Error("too-many");
-    return { name, format: vtt ? "vtt" : "srt", cues, errors, bom: /^\uFEFF/.test(input) };
+    if (!vtt && /\.vtt$/i.test(name)) problem(1, "header");
+
+    function flush(parts) {
+      const first = parts[0], leading = first.text;
+      if (vtt && first.line === 1) {
+        // Header metadata is preserved, but a cue without a separator must never disappear.
+        const timing = parts.find(p => p.text.includes("-->"));
+        if (timing) problem(timing.line, "header");
+        return;
+      }
+      if (vtt && /^(?:NOTE(?:[ \t]|$)|(?:STYLE|REGION)[ \t]*$)/.test(leading)) {
+        const timing = parts.find(p => p.text.includes("-->"));
+        if (timing) problem(timing.line, "separator");
+        return;
+      }
+      const i = leading.includes("-->") ? 0 : 1;
+      const timing = parts[i];
+      if (!timing || !timing.text.includes("-->") || (i && !vtt && !/^\d+$/.test(leading.trim()))) {
+        problem(first.line, "timing");
+        return;
+      }
+      const match = timing.text.match(/^([ \t]*)(\S+)([ \t]+-->[ \t]+)(\S+)([ \t].*)?$/);
+      if (!match || match[5]?.includes("-->")) return problem(timing.line, "time");
+      let start, end;
+      try {
+        start = parseTime(match[2], vtt);
+        end = parseTime(match[4], vtt);
+      } catch { return problem(timing.line, "time"); }
+      if (end <= start) return problem(timing.line, "duration");
+      if (start < order) problem(timing.line, "order");
+      order = start;
+      const body = parts.slice(i + 1);
+      const fused = body.find(p => p.text.includes("-->") && (vtt || /^\s*\d+:[^\n]*-->/.test(p.text)));
+      if (fused) problem(fused.line, "separator");
+      const text = body.map(p => p.text).join("\n");
+      const length = characters(text);
+      if (!length) problem(timing.line, "blank");
+      if (vtt && /<\d+:\d[^<>\n]*>/.test(text)) inline = true;
+      if (cues.length >= MAX_CUES) throw Error("too-many");
+      const offset = timing.offset + match[1].length;
+      stamps.push({ offset, token: match[2], ms: start },
+        { offset: offset + match[2].length + match[3].length, token: match[4], ms: end });
+      cues.push({ id: i ? leading.trim() : String(cues.length + 1), start, end, text, length,
+        line: first.line, timingLine: timing.line, settings: (match[5] || "").trim() });
+    }
+
+    // Scan original text so that CR, CRLF, mixed endings and a missing final newline survive.
+    for (const m of input.matchAll(/([^\r\n]*)(?:\r\n?|\n|$)/g)) {
+      line++;
+      const skip = line === 1 && bom ? 1 : 0;
+      const text = m[1].slice(skip);
+      if (!invalidEncoding && text.includes("\0")) {
+        problem(line, "encoding");
+        invalidEncoding = true;
+      }
+      if (text.trim()) {
+        if (block.length >= 100000) throw Error("too-many");
+        block.push({ offset: m.index + skip, text, line });
+      } else if (block.length) {
+        flush(block);
+        block = [];
+      }
+    }
+    if (block.length) flush(block);
+    if (!cues.length) problem(1, "empty");
+    const track = { name, format: vtt ? "vtt" : "srt", cues, errors, bom };
+    sources.set(track, { input, stamps, inline, valid: errors.length === 0 });
+    return track;
   }
+
+  // A shift is a replacement of timestamp spans only. Never rebuild from parsed cues.
   function serialize(track, shift = 0) {
-    const vtt = track.format === "vtt";
-    const body = track.cues.map((c, index) => {
-      const a = formatTime(c.start + shift, vtt), b = formatTime(c.end + shift, vtt);
-      const id = vtt ? (c.id && !/^\d+$/.test(c.id) ? c.id + "\n" : "") : String(index + 1) + "\n";
-      const settings = vtt && c.settings ? " " + c.settings : "";
-      return id + a + " --> " + b + settings + "\n" + c.text;
-    }).join("\n\n");
-    return (vtt ? "WEBVTT\n\n" : "") + body + "\n";
+    const source = sources.get(track);
+    if (!source?.valid) throw Error("invalid-track");
+    if (!Number.isSafeInteger(shift)) throw Error("bad-shift");
+    if (!shift) return source.input;
+    if (source.inline) throw Error("inline-time");
+    const chunks = [];
+    let pos = 0;
+    for (const { offset, token, ms } of source.stamps) {
+      const moved = ms + shift;
+      if (moved < 0) throw Error("negative-time");
+      if (!Number.isSafeInteger(moved)) throw Error("bad-shift");
+      let out = formatTime(moved, token.includes("."));
+      const firstColon = token.indexOf(":");
+      if (firstColon === token.lastIndexOf(":")) {
+        if (moved < 3600000) out = out.slice(3);
+      } else out = out.padStart(firstColon + 10, "0");
+      chunks.push(source.input.slice(pos, offset), out);
+      pos = offset + token.length;
+    }
+    chunks.push(source.input.slice(pos));
+    const result = chunks.join("");
+    if (encoder.encode(result).length > MAX_BYTES) throw Error("too-large");
+    return result;
   }
+
   function percentile(values, p) {
     if (!values.length) return null;
     const a = values.slice().sort((x, y) => x - y), at = (a.length - 1) * p;
     const lo = Math.floor(at), hi = Math.ceil(at);
     return a[lo] + (a[hi] - a[lo]) * (at - lo);
   }
-  function pair(reference, candidate, tolerance = 1500) {
-    const used = new Set(), result = [];
-    for (const cue of reference.cues) {
-      let best = null, score = Infinity;
-      for (let j = 0; j < candidate.cues.length; j++) {
-        if (used.has(j)) continue;
-        const other = candidate.cues[j];
-        const overlap = Math.max(0, Math.min(cue.end, other.end) - Math.max(cue.start, other.start));
-        const distance = Math.abs((cue.start + cue.end) / 2 - (other.start + other.end) / 2);
-        const candidateScore = overlap ? distance * 0.25 : distance;
-        if (candidateScore < score) { score = candidateScore; best = { index: j, cue: other, overlap, distance }; }
-      }
-      if (!best || best.distance > tolerance) result.push({ reference: cue, candidate: null, issue: "missing" });
-      else { used.add(best.index); result.push({ reference: cue, candidate: best.cue, issue: best.overlap ? null : "drift", distance: best.distance, overlap: best.overlap }); }
-    }
-    const extras = candidate.cues.filter((_, i) => !used.has(i)).map(cue => ({ reference: null, candidate: cue, issue: "extra" }));
-    return result.concat(extras);
+  const center = c => c.start + (c.end - c.start) / 2;
+  const overlap = (a, b) => Math.max(0, Math.min(a.end, b.end) - Math.max(a.start, b.start));
+  function paired(reference, candidate) {
+    const shared = overlap(reference, candidate);
+    return { reference, candidate, overlap: shared, issue: shared ? null : "drift",
+      distance: Math.abs(center(reference) - center(candidate)) };
   }
+
+  // Maximize the number of monotone pairs, then minimize weighted midpoint distance.
+  // Keep one score row and two bits per cell for the traceback (25 MB at 10k x 10k).
+  function pair(a, b, tolerance) {
+    const n = a.length, m = b.length;
+    if (n === m && a.every((c, i) => Math.abs(center(c) - center(b[i])) <= tolerance))
+      return a.map((c, i) => paired(c, b[i])); // Only one full ordered matching exists.
+    const count = new Uint16Array(m + 1), cost = new Float64Array(m + 1);
+    const steps = new Uint8Array(Math.ceil(n * m / 4));
+    const mids = b.map(center);
+    for (let i = 1; i <= n; i++) {
+      let diagN = 0, diagCost = 0;
+      const ref = a[i - 1], middle = center(ref);
+      for (let j = 1; j <= m; j++) {
+        const aboveN = count[j], aboveCost = cost[j];
+        let k = aboveN, best = aboveCost, step = 0;
+        if (count[j - 1] > k || (count[j - 1] === k && cost[j - 1] < best)) {
+          k = count[j - 1];
+          best = cost[j - 1];
+          step = 1;
+        }
+        const d = Math.abs(middle - mids[j - 1]);
+        if (d <= tolerance) {
+          const price = diagCost + (overlap(ref, b[j - 1]) ? d / 4 : d);
+          if (diagN + 1 > k || (diagN + 1 === k && price < best)) {
+            k = diagN + 1;
+            best = price;
+            step = 2;
+          }
+        }
+        diagN = aboveN;
+        diagCost = aboveCost;
+        count[j] = k;
+        cost[j] = best;
+        const index = (i - 1) * m + j - 1;
+        steps[index >> 2] |= step << (2 * (index & 3));
+      }
+    }
+    const rows = [];
+    let i = n, j = m;
+    while (i || j) {
+      const idx = (i - 1) * m + j - 1;
+      const step = !i ? 1 : !j ? 0 : (steps[idx >> 2] >> (2 * (idx & 3))) & 3;
+      if (step === 2) rows.push(paired(a[--i], b[--j]));
+      else if (step === 1) rows.push({ reference: null, candidate: b[--j], issue: "extra" });
+      else rows.push({ reference: a[--i], candidate: null, issue: "missing" });
+    }
+    return rows.reverse();
+  }
+
+  const messages = {
+    EMPTY: "No cues found", TIME: "Malformed timestamp", TIMING: "Expected a cue timing line",
+    SEPARATOR: "Check the blank line before this cue", HEADER: "Invalid or missing WebVTT header separator",
+    ENCODING: "Unexpected NUL character", DURATION: "End must be after start",
+    BLANK: "No visible text", ORDER: "Start times are out of order",
+    MISSING: "No delivery cue paired", EXTRA: "No reference cue paired",
+    NO_OVERLAP: "Paired cues do not overlap", DRIFT: "Start offset exceeds the limit",
+    SHORT: "Cue is too brief", LONG: "Cue stays on screen too long",
+    CPS: "Reading speed exceeds the limit", GAP: "Gap below minimum", OVERLAP: "Delivery cues overlap"
+  };
   function analyze(reference, candidate, options = {}) {
-    const cfg = { maxCps: 20, minGap: 80, maxDrift: 500, minDuration: 700, maxDuration: 8000, ...options };
-    const rows = pair(reference, candidate, cfg.pairTolerance || 1500), findings = [];
-    const offsets = [], points = [];
-    for (const row of rows) {
-      const c = row.candidate, r = row.reference;
-      if (!c) { findings.push({ severity: "error", code: "MISSING", cue: r, message: "Candidate cue is missing" }); continue; }
-      if (!r) { findings.push({ severity: "warn", code: "EXTRA", cue: c, message: "Candidate cue has no reference" }); continue; }
-      const offset = c.start - r.start; offsets.push(offset);
-      points.push([(r.start + r.end) / 2, (c.start + c.end) / 2]);
-      if (row.issue === "drift") findings.push({ severity: "warn", code: "NO_OVERLAP", cue: c, reference: r, message: "Paired cues do not overlap" });
-      if (Math.abs(offset) > cfg.maxDrift) findings.push({ severity: "warn", code: "DRIFT", cue: c, reference: r, value: offset, message: "Timing offset exceeds limit" });
-      const duration = c.end - c.start, cps = stripTags(c.text).replace(/\s/g, "").length / Math.max(duration / 1000, 0.001);
-      if (duration < cfg.minDuration) findings.push({ severity: "warn", code: "SHORT", cue: c, value: duration, message: "Cue is too brief" });
-      if (duration > cfg.maxDuration) findings.push({ severity: "warn", code: "LONG", cue: c, value: duration, message: "Cue stays on screen too long" });
-      if (cps > cfg.maxCps) findings.push({ severity: "warn", code: "CPS", cue: c, value: cps, message: "Reading speed exceeds limit" });
+    const cfg = {};
+    for (const key of Object.keys(defaults)) {
+      const v = options[key] === undefined ? defaults[key] : options[key];
+      if (!Number.isFinite(v) || v < 0 || v > Number.MAX_SAFE_INTEGER) throw Error("threshold");
+      cfg[key] = v;
     }
-    for (let i = 1; i < candidate.cues.length; i++) if (candidate.cues[i].start < candidate.cues[i - 1].end)
-      findings.push({ severity: "error", code: "OVERLAP", cue: candidate.cues[i], reference: candidate.cues[i - 1], message: "Candidate cues overlap" });
-    const median = percentile(offsets, 0.5), p90 = percentile(offsets.map(Math.abs), 0.9);
-    let slope = 0;
+    if (!cfg.maxCps || cfg.maxDuration < cfg.minDuration) throw Error("threshold");
+    const findings = [], offsets = [], points = [];
+    function add(code, track, cue, value = null, related = null, severity = "warn") {
+      findings.push({ severity, code, track, line: cue.line, cue, value, reference: related,
+        relatedLine: related?.line ?? null, message: messages[code] });
+    }
+    for (const [track, file] of [["reference", reference], ["delivery", candidate]]) {
+      for (const error of file.errors) add(error.code.toUpperCase(), track, error, null, null, "error");
+    }
+    const rows = pair(reference.cues, candidate.cues, cfg.pairTolerance);
+    for (const { reference: r, candidate: c, issue } of rows) {
+      if (!c) { add("MISSING", "reference", r, null, null, "error"); continue; }
+      if (!r) add("EXTRA", "delivery", c);
+      else {
+        const delta = c.start - r.start;
+        offsets.push(delta);
+        points.push([center(r), center(c)]);
+        if (issue === "drift") add("NO_OVERLAP", "delivery", c, null, r);
+        if (Math.abs(delta) > cfg.maxDrift) add("DRIFT", "delivery", c, delta, r);
+      }
+      const duration = c.end - c.start, cps = c.length * 1000 / duration;
+      if (duration < cfg.minDuration) add("SHORT", "delivery", c, duration);
+      if (duration > cfg.maxDuration) add("LONG", "delivery", c, duration);
+      if (cps > cfg.maxCps) add("CPS", "delivery", c, cps);
+    }
+
+    // A nested short cue must not hide its still-visible predecessor.
+    let running = null;
+    for (const c of candidate.cues.slice().sort((a, b) => a.start - b.start)) {
+      if (running) {
+        const gap = c.start - running.end;
+        if (gap < 0) add("OVERLAP", "delivery", c, overlap(running, c), running, "error");
+        else if (gap < cfg.minGap) add("GAP", "delivery", c, gap, running);
+      }
+      if (!running || c.end > running.end) running = c;
+    }
+    let driftRate = 0;
     if (points.length > 1) {
-      const mx = points.reduce((s, p) => s + p[0], 0) / points.length, my = points.reduce((s, p) => s + p[1], 0) / points.length;
+      const mx = points.reduce((s, p) => s + p[0], 0) / points.length;
+      const my = points.reduce((s, p) => s + p[1], 0) / points.length;
       const den = points.reduce((s, p) => s + (p[0] - mx) ** 2, 0);
-      if (den) slope = points.reduce((s, p) => s + (p[0] - mx) * (p[1] - my), 0) / den - 1;
+      if (den) driftRate = points.reduce((s, p) => s + (p[0] - mx) * (p[1] - my), 0) / den - 1;
     }
-    return { rows, findings, stats: { reference: reference.cues.length, candidate: candidate.cues.length, paired: offsets.length, medianOffset: median, p90AbsOffset: p90, driftRate: slope, errors: findings.filter(f => f.severity === "error").length, warnings: findings.filter(f => f.severity === "warn").length } };
+    const errors = findings.filter(f => f.severity === "error").length;
+    return { rows, findings, settings: cfg, stats: { reference: reference.cues.length,
+      candidate: candidate.cues.length, paired: offsets.length, medianOffset: percentile(offsets, 0.5),
+      p90AbsOffset: percentile(offsets.map(Math.abs), 0.9), driftRate,
+      errors, warnings: findings.length - errors } };
+  }
+
+  function evidence({ severity, code, track, line, relatedLine, value, message }) {
+    const relatedTrack = relatedLine === null ? null : ["GAP", "OVERLAP"].includes(code) ? "delivery" : "reference";
+    return { severity, code, track, line, relatedTrack, relatedLine, value,
+      unit: value === null ? null : code === "CPS" ? "cps" : "ms", message };
   }
   function report(result) {
-    return JSON.stringify({ tool: "CueForge", version: 1, generatedAt: new Date().toISOString(), stats: result.stats,
-      findings: result.findings.map(f => ({ severity: f.severity, code: f.code, line: f.cue?.line || null, value: f.value ?? null, message: f.message })) }, null, 2) + "\n";
+    return JSON.stringify({ tool: "CueForge", version: 1, toolVersion: VERSION, generatedAt: new Date().toISOString(),
+      settings: result.settings, stats: result.stats, findings: result.findings.map(evidence) }, null, 2) + "\n";
   }
-  return { MAX_CUES, parse, serialize, analyze, report, formatTime, stripTags };
+  function csv(result) {
+    const columns = ["severity", "code", "track", "line", "relatedTrack", "relatedLine", "value", "unit", "message"];
+    const quote = x => '"' + String(x ?? "").replaceAll('"', '""') + '"';
+    return [columns.join(","), ...result.findings.map(f => {
+      const item = evidence(f);
+      return columns.map(key => quote(item[key])).join(",");
+    })].join("\r\n") + "\r\n";
+  }
+  return { MAX_CUES, MAX_BYTES, VERSION, parse, serialize, analyze, report, csv, formatTime, stripTags };
 });

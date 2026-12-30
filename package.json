@@ -1,6 +1,9 @@
 {
   "name": "cueforge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Offline, deterministic two-track SRT/WebVTT delivery QA",
-  "scripts": { "test": "node --test test.cjs" }
+  "scripts": {
+    "test": "node --test test.cjs regression.test.cjs",
+    "build": "node build.cjs"
+  }
 }
