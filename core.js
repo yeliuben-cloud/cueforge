@@ -6,7 +6,7 @@
   else root.CueForge = factory();
 })(this, function () {
   const MAX_CUES = 10000, MAX_BYTES = 8 * 1024 * 1024;
-  const VERSION = "0.1.1";
+  const VERSION = "0.2.0";
   const encoder = new TextEncoder();
   // Source offsets are private. Reports and serialized analysis results need no raw source.
   const sources = new WeakMap();

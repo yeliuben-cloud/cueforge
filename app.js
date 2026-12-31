@@ -42,6 +42,8 @@
   let result = null, shifted = null;
   function resetReport() {
     result = shifted = null;
+    $("issueFilter").replaceChildren();
+    text("issueCount", "");
     $("report").hidden = $("shiftPreview").hidden = $("notice").hidden = true;
     $("shiftBtn").setAttribute("aria-expanded", "false");
     $("emptyState").hidden = false;
@@ -155,6 +157,30 @@
     block.append(element("code", "", f.code), info);
     return block;
   }
+  function showFindings() {
+    if (!result) return;
+    const pick = $("issueFilter").value;
+    const all = result.findings;
+    const visible = pick === "all" ? all : all.filter(f => pick === f.severity || pick === f.code);
+    text("issueCount", "匹配 " + visible.length + " / " + all.length);
+    batch("findings", "moreFindings", visible, findingView, "更多问题");
+    if (!visible.length) $("findings").append(element("p", "hint",
+      all.length ? "没有符合筛选条件的问题。" : "当前阈值下未发现时间或格式问题。"));
+  }
+  function setupFilters() {
+    const select = $("issueFilter");
+    const counts = new Map();
+    for (const f of result.findings) counts.set(f.code, (counts.get(f.code) || 0) + 1);
+    const option = (id, name, total) => select.add(new Option(name + " (" + total + ")", id));
+    option("all", "全部问题", result.findings.length);
+    option("error", "仅错误", result.stats.errors);
+    option("warn", "仅警告", result.stats.warnings);
+    for (const [code, count] of counts) option(code, labels[code] || code, count);
+    select.disabled = !result.findings.length;
+    select.value = "all";
+    showFindings();
+  }
+  $("issueFilter").onchange = showFindings;
   function prepareShift() {
     const s = result.stats;
     const offset = -Math.round(s.medianOffset);
@@ -199,9 +225,8 @@
     text("pairHint", "起点中位偏移 " + ms(s.medianOffset) + " · 绝对偏移 P90 " + p90);
     text("findingCount", s.errors + " 错误 · " + s.warnings + " 警告");
     batch("timeline", "moreRows", result.rows, rowView, "更多配对");
-    batch("findings", "moreFindings", result.findings, findingView, "更多问题");
+    setupFilters();
     if (!result.rows.length) $("timeline").append(element("p", "hint", "没有可展示的字幕，请检查文件格式。"));
-    if (!result.findings.length) $("findings").append(element("p", "hint", "当前阈值下未发现时间或格式问题。"));
     prepareShift();
     $("reportTitle").focus({ preventScroll: true });
     $("report").scrollIntoView({ block: "nearest" });

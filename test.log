@@ -1,30 +1,35 @@
-✔ empty or malformed files can never yield a clean report (2.7985ms)
-✔ a broken block after a valid cue keeps its source location and prevents a partial export (0.5548ms)
-✔ missing separators, empty captions, invalid clocks and non-positive durations fail (0.6056ms)
-✔ WebVTT shift touches only real cue timestamps, even with mixed EOL and no final newline (0.2931ms)
-✔ SRT indices, positions, line endings and UTF-8 BOM survive a shift (0.1436ms)
-✔ negative timestamps, unsafe shifts and unsupported inline WebVTT times are guarded (0.3374ms)
-✔ short WebVTT clocks gain hours as needed (0.0978ms)
-✔ minimum gap is configurable, inclusive at the limit and respects zero (0.49ms)
-✔ long-running cues catch nested overlaps and source order is checked separately (0.2839ms)
-✔ one-to-one pairing cannot cross and retains the exact partner after a missing cue (0.4089ms)
-✔ extra cues get duration and speed checks, supplementary characters count once (0.231ms)
-✔ invalid thresholds throw instead of silently disabling checks (0.2946ms)
-✔ JSON and CSV identify track and line without exporting captions or file names (0.739ms)
-✔ the release HTML is reproducible, has two pinned scripts and no external dependencies (4.7878ms)
-✔ size limits are enforced while reading, without trimming the last cue (52.0003ms)
-✔ published example has three pairs, one error and five warnings (0.2912ms)
-✔ pairing agrees with exhaustive search over small tracks, including ties and omissions (5.1921ms)
-✔ parses SRT with BOM, CRLF and keeps cue line evidence (1.124ms)
-✔ parses VTT identifiers and cue settings, then round-trips them (0.5223ms)
-✔ reports missing, extra, overlap, drift and reading-speed evidence (1.5994ms)
-✔ serializing with a shift never mutates the parsed track (0.8914ms)
-✔ malformed and empty input produces line-numbered parser errors (0.2376ms)
-ℹ tests 22
+✔ the mixed SRT/VTT exercise matches the browser, including related lines (173.3708ms)
+✔ reports omit paths, identifiers, cue content and original text, even for malformed blocks (227.4334ms)
+✔ strict mode escalates warnings, with threshold equality allowed (306.5842ms)
+✔ stdin works on either side and preserves UTF-8 BOM, CRLF and non-ASCII text (396.135ms)
+✔ bad flags, paths and encodings fail without a partial report or a path in stderr (1070.5599ms)
+✔ empty or malformed files can never yield a clean report (4.7033ms)
+✔ a broken block after a valid cue keeps its source location and prevents a partial export (1.1454ms)
+✔ missing separators, empty captions, invalid clocks and non-positive durations fail (1.4906ms)
+✔ WebVTT shift touches only real cue timestamps, even with mixed EOL and no final newline (0.5451ms)
+✔ SRT indices, positions, line endings and UTF-8 BOM survive a shift (0.2887ms)
+✔ negative timestamps, unsafe shifts and unsupported inline WebVTT times are guarded (0.6069ms)
+✔ short WebVTT clocks gain hours as needed (0.8051ms)
+✔ minimum gap is configurable, inclusive at the limit and respects zero (0.4282ms)
+✔ long-running cues catch nested overlaps and source order is checked separately (0.278ms)
+✔ one-to-one pairing cannot cross and retains the exact partner after a missing cue (0.3608ms)
+✔ extra cues get duration and speed checks, supplementary characters count once (0.215ms)
+✔ invalid thresholds throw instead of silently disabling checks (0.2779ms)
+✔ JSON and CSV identify track and line without exporting captions or file names (0.8592ms)
+✔ the release HTML is reproducible, has two pinned scripts and no external dependencies (6.8275ms)
+✔ size limits are enforced while reading, without trimming the last cue (83.0597ms)
+✔ published example has three pairs, one error and five warnings (0.4296ms)
+✔ pairing agrees with exhaustive search over small tracks, including ties and omissions (8.6016ms)
+✔ parses SRT with BOM, CRLF and keeps cue line evidence (1.5272ms)
+✔ parses VTT identifiers and cue settings, then round-trips them (0.5094ms)
+✔ reports missing, extra, overlap, drift and reading-speed evidence (1.4338ms)
+✔ serializing with a shift never mutates the parsed track (1.4508ms)
+✔ malformed and empty input produces line-numbered parser errors (0.2682ms)
+ℹ tests 27
 ℹ suites 0
-ℹ pass 22
+ℹ pass 27
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 148.2429
+ℹ duration_ms 2289.7244

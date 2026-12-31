@@ -2,7 +2,7 @@
 
 把已校准的原字幕放在左侧，把翻译稿或重新打轴的版本放在右侧。CueForge 会标出缺段、额外字幕、重叠、时间偏移和阅读速度问题。文件在本机浏览器内处理，无需账号或联网。
 
-**[下载单文件离线版](https://github.com/yeliuben-cloud/cueforge/releases/download/v0.1.1/CueForge.html)** · [下载 ZIP 和校验清单](https://github.com/yeliuben-cloud/cueforge/releases/tag/v0.1.1) · [English](README.md)
+**[下载单文件离线版](https://github.com/yeliuben-cloud/cueforge/releases/download/v0.2.0/CueForge.html)** · [下载 ZIP 和校验清单](https://github.com/yeliuben-cloud/cueforge/releases/tag/v0.2.0) · [English](README.md)
 
 ## 先试一次
 
@@ -12,6 +12,31 @@
 2. 看时间线。蓝色代表参考轨，绿色或橙色代表交付轨。每行按自身起止时间缩放，正值表示交付字幕出现得更晚。
 3. 点 **预览平移**。示例的起点偏移中位数为 +700 毫秒，整体向前移 700 毫秒后，首条起点从 1.420 秒变为 0.720 秒。点 **下载平移副本** 保存。整体平移不会消除两条字幕之间的重叠。
 4. 点 **导出 JSON** 或 **导出 CSV**。报告标明问题类型、所属轨道和从 1 开始计算的行号。缺失项会指向参考文件。报告不包含文件名和字幕正文。
+
+## 先定位重叠
+
+在 **问题明细** 中选择 **仅错误**，或按具体类型筛选，例如 **交付字幕重叠**。筛选覆盖全部问题，包括尚未展开的内容。统计、平移预览和导出的 JSON、CSV 仍使用完整检查结果。
+
+## 从命令行检查字幕
+
+解压 ZIP，进入 `cli.cjs` 所在目录。安装 Node.js 20 或更高版本即可使用。[SRT 参考轨](examples/reference.srt)和 [WebVTT 交付轨](examples/delivery.vtt)是一组中英翻译示例。
+
+```sh
+node cli.cjs examples/reference.srt examples/delivery.vtt
+node cli.cjs --format json examples/reference.srt examples/delivery.vtt > review.json
+node cli.cjs --strict --max-drift 250 --format csv examples/reference.srt examples/reference.srt
+node cli.cjs --help
+```
+
+前两条命令会返回 **1**。示例故意保留了 1 个错误和 5 个警告。3 对字幕的起点偏移中位数为 +700 毫秒，交付轨第 15 行与第 11 行重叠 100 毫秒。第三条命令让参考轨与自身比较，返回 0。
+
+| 退出码 | 说明 |
+| ---: | --- |
+| 0 | 无错误，默认允许警告 |
+| 1 | 存在错误，或开启 `--strict` 后存在警告，仍会输出报告 |
+| 2 | 参数错误、无法读取输入、编码无效或超出限制，没有报告 |
+
+参考轨在前，交付轨在后。可以把其中一个文件名换成 `-` 从标准输入读取。`--max-drift` 和 `--min-gap` 使用毫秒，`--max-cps` 使用每秒字符数。摘要、JSON 和 CSV 均不含文件名或字幕原文。重定向请使用新的输出文件名，以免覆盖原字幕。需要平移时请打开网页预览。
 
 ## 检查自己的文件
 
@@ -24,7 +49,7 @@
 
 ## 平移时保留什么
 
-v0.1.1 只替换字幕起止时间，保留 BOM、换行、编号、字幕正文、注释、样式、区域和定位参数。遇到无法解析的字幕块、零时长或逆序字幕时，可以导出报告，暂时不能平移。如果时间会早于零点，或 WebVTT 正文含行内时间戳，工具会解释原因并停止生成副本。
+v0.2.0 只替换字幕起止时间，保留 BOM、换行、编号、字幕正文、注释、样式、区域和定位参数。遇到无法解析的字幕块、零时长或逆序字幕时，可以导出报告，暂时不能平移。如果时间会早于零点，或 WebVTT 正文含行内时间戳，工具会解释原因并停止生成副本。
 
 工具主要检查时间轴和字幕块结构，不逐项验证 WebVTT 样式和定位语法。请保留原稿，并用视频复核平移后的副本。
 
@@ -33,6 +58,6 @@ v0.1.1 只替换字幕起止时间，保留 BOM、换行、编号、字幕正文
 安装 Node.js 20 或更新版本后，在源码目录执行以下命令即可测试并生成 `dist/CueForge.html`。无需安装其他依赖。
 
 ```sh
-node --test test.cjs regression.test.cjs
+node --test test.cjs regression.test.cjs cli.test.cjs
 node build.cjs
 ```

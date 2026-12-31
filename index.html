@@ -68,14 +68,19 @@
         </section>
         <section class="findings-panel" aria-label="问题明细">
           <div class="panel-head"><h3>问题明细</h3><span id="findingCount"></span></div>
+          <div class="filter-row">
+            <label for="issueFilter">筛选</label>
+            <select id="issueFilter"><option value="all">全部问题</option></select>
+            <span id="issueCount" role="status"></span>
+          </div>
           <div id="findings" class="findings"></div>
           <button id="moreFindings" class="more" hidden>显示更多问题</button>
         </section>
       </div>
-      <p class="caption">配对依据时间顺序与重叠程度。请人工核对译文及拆分、合并的字幕。JSON 和 CSV 报告不含字幕正文与文件名。</p>
+      <p class="caption">配对依据时间顺序与重叠程度。请人工核对译文及拆分、合并的字幕。筛选只改变问题明细的显示。JSON 和 CSV 保留全部问题，不含字幕正文与文件名。</p>
     </section>
   </main>
-  <footer><span>CueForge v0.1.1</span><span>离线运行 · 保留原文件</span></footer>
+  <footer><span>CueForge v0.2.0</span><span>离线运行 · 保留原文件</span></footer>
   <script src="core.js"></script>
   <script src="app.js"></script>
 </body>

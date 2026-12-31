@@ -130,3 +130,9 @@ footer{border-top:1px solid var(--line);padding-block:20px;font-size:12px;color:
   .empty-state{padding:42px 5px}
   footer{flex-wrap:wrap}
 }
+
+.filter-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 16px;background:#f8faff;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)}
+.filter-row select{font:inherit;font-size:13px;min-width:0;max-width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:7px;color:var(--ink);background:white}
+.filter-row select:focus-visible{outline:3px solid #5986fb;outline-offset:2px}
+.filter-row span{margin-left:auto;font-variant-numeric:tabular-nums}
+@media(max-width:400px){.filter-row{padding:10px 12px}.filter-row select{max-width:72%}}

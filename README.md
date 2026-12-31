@@ -2,7 +2,7 @@
 
 Check a translated or retimed subtitle file against a reference before delivery. The Chinese-language interface runs locally in your browser. It works with two UTF-8 SRT or WebVTT files, even if their formats differ.
 
-**[Download CueForge.html](https://github.com/yeliuben-cloud/cueforge/releases/download/v0.1.1/CueForge.html)** · [ZIP and checksums](https://github.com/yeliuben-cloud/cueforge/releases/tag/v0.1.1) · [中文说明](README.zh-CN.md)
+**[Download CueForge.html](https://github.com/yeliuben-cloud/cueforge/releases/download/v0.2.0/CueForge.html)** · [ZIP and checksums](https://github.com/yeliuben-cloud/cueforge/releases/tag/v0.2.0) · [中文说明](README.zh-CN.md)
 
 Open the downloaded HTML in a modern browser. No installation, account or media upload is required. The app makes no network requests. To run the source version, open `index.html` with the JavaScript and CSS files beside it.
 
@@ -14,6 +14,31 @@ Open the downloaded HTML in a modern browser. No installation, account or media 
 4. Choose **预览平移** to preview a new copy shifted by the negative median start offset. In the sample, the first cue moves from 1.420 s to 0.720 s. Use **下载平移副本** to save it. A shift moves every delivery cue equally, so the overlap remains.
 
 For real files, select or drop one file into each panel. Adjust the thresholds and click **开始检查**. A change to either input or any threshold invalidates the old results. Files and reports remain in memory until you reload or close the page.
+
+## Find the overlap first
+
+In **问题明细**, choose **仅错误** to isolate errors or select a specific finding such as **交付字幕重叠**. The filter applies to the whole list, including rows beyond the first 100. Totals, file shifts, CSV and JSON still cover the full review.
+
+## Check two tracks from a terminal
+
+Unpack the ZIP and open the directory containing `cli.cjs` in a terminal with Node.js 20 or newer. The [SRT reference](examples/reference.srt) and [WebVTT delivery](examples/delivery.vtt) are a short translation exercise.
+
+```sh
+node cli.cjs examples/reference.srt examples/delivery.vtt
+node cli.cjs --format json examples/reference.srt examples/delivery.vtt > review.json
+node cli.cjs --strict --max-drift 250 --format csv examples/reference.srt examples/reference.srt
+node cli.cjs --help
+```
+
+The first two examples intentionally exit **1**. Three pairs have a median start offset of +700 ms. The delivery cue at line 15 overlaps the one at line 11 by 100 ms. Expect one error and five warnings. Comparing the reference against itself exits 0.
+
+| Exit | Meaning |
+| ---: | --- |
+| 0 | No errors. Warnings are allowed unless `--strict` is set. |
+| 1 | Errors or strict-mode warnings. The report is still written. |
+| 2 | Invalid arguments, unreadable input, invalid UTF-8 or a resource limit. No report is written. |
+
+Pass the reference first. One track may be `-` for stdin. The CLI accepts `--max-drift` and `--min-gap` in milliseconds and `--max-cps` in characters per second. Summary, JSON and CSV reports omit filenames and caption text. Use a new output filename so shell redirection cannot truncate a source file. Use the browser for shift previews.
 
 ## What gets checked
 
@@ -30,7 +55,7 @@ Pairing is one-to-one and follows file order. It first maximizes the number of e
 
 ## What a shift preserves
 
-Version 0.1.1 replaces only the start and end timestamp spans. It preserves the UTF-8 BOM, original line endings, cue identifiers, settings, comments, style and region blocks, and caption text. Parsing issues on either track disable shift previews. A shift that would cross zero, or that would leave embedded WebVTT timestamps behind, is refused. Reports are still available. Keep your originals and check the new copy against the media.
+Version 0.2.0 replaces only the start and end timestamp spans. It preserves the UTF-8 BOM, original line endings, cue identifiers, settings, comments, style and region blocks, and caption text. Parsing issues on either track disable shift previews. A shift that would cross zero, or that would leave embedded WebVTT timestamps behind, is refused. Reports are still available. Keep your originals and check the new copy against the media.
 
 ## Limits and verification
 
@@ -39,7 +64,7 @@ Each track can contain up to 10,000 cues and 8 MiB. Use timestamps with three fr
 Node.js 20 or newer is sufficient for the developer commands. No package installation is needed.
 
 ```sh
-node --test test.cjs regression.test.cjs
+node --test test.cjs regression.test.cjs cli.test.cjs
 node build.cjs
 ```
 
