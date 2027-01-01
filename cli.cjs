@@ -11,6 +11,9 @@ const help = `CueForge · check two subtitle tracks without copying their text i
   --format summary|json|csv   default summary
   --preview-shift             recheck a temporary copy using the negative median
   --shift-ms N                preview a manual shift instead, signed integer ms
+  --rate FROM TO              same frames at a different playback speed
+                              e.g. --rate 24 25 or --rate 24000/1001 24
+                              optional --shift-ms is applied after scaling
   --strict                    flag warnings as well as errors
   --max-drift N               maximum start offset in ms (0–5000, default 500)
   --max-cps N                 characters per second (1–100, default 20)
@@ -29,6 +32,7 @@ const limits = new Map([
 
 function parseArgs(args) {
   const paths = [], seen = new Set(), config = {};
+  let rate = null;
   let literal = false, format = "summary", strict = false, preview = false, shift = null;
   for (let i = 0; i < args.length; i++) {
     const token = args[i];
@@ -39,6 +43,11 @@ function parseArgs(args) {
     seen.add(token);
     if (token === "--strict") strict = true;
     else if (token === "--preview-shift") preview = true;
+    else if (token === "--rate") {
+      try { rate = C.rateChange(args[++i], args[++i]); }
+      catch { throw Error("Choose two different frame rates from " + C.frameRates.join(", ")); }
+      preview = true;
+    }
     else if (token === "--shift-ms") {
       const value = args[++i];
       if (!/^[+-]?\d+$/.test(value) || !Number.isSafeInteger(Number(value)))
@@ -58,7 +67,8 @@ function parseArgs(args) {
   }
   if (paths.length !== 2 || paths.some(p => !p) || paths.every(p => p === "-"))
     throw Error("Supply two tracks. Only one may be stdin. See --help.");
-  return { paths, format, strict, config, preview, shift };
+  if (rate && seen.has("--preview-shift")) throw Error("Use --rate with an optional --shift-ms only.");
+  return { paths, format, strict, config, preview, shift, rate };
 }
 
 async function read(file, track) {
@@ -98,6 +108,11 @@ function summary(result) {
 
 function shiftSummary(p) {
   const lines = ["Shift preview (" + p.mode + ") · " + (p.shiftMs === null ? "n/a" : p.shiftMs + " ms")];
+  if (p.rate) {
+    lines[0] = "Rate preview " + p.rate.from + " -> " + p.rate.to + " fps · " +
+      p.rate.numerator + "/" + p.rate.denominator + " of original time · shift " + p.shiftMs + " ms";
+    if (p.range) lines.push("Last end: " + p.range.endBefore + " -> " + p.range.endAfter + " ms");
+  }
   if (p.blocked) return lines[0] + "\nBlocked: " + p.blocked + "\n";
   const show = v => v === null ? "n/a" : Number(v.toFixed(2));
   for (const key of Object.keys(p.before)) {
@@ -119,7 +134,7 @@ async function run(args) {
   const delivery = await read(opts.paths[1], "Delivery");
   const result = C.analyze(ref, delivery, opts.config);
   if (opts.preview) {
-    const p = C.previewShift(result, opts.shift);
+    const p = C.previewShift(result, opts.shift, opts.rate);
     const content = opts.format === "json" ? JSON.stringify(p, null, 2) + "\n" :
       opts.format === "csv" ? C.previewCsv(p) : shiftSummary(p);
     process.stdout.write(content);

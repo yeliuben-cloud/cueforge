@@ -50,15 +50,20 @@
         <div class="report-actions">
           <button id="jsonBtn" class="quiet">导出 JSON</button>
           <button id="csvBtn" class="quiet">导出 CSV</button>
-          <button id="shiftBtn" class="primary" aria-controls="shiftPreview" aria-expanded="false">预览平移</button>
+          <button id="shiftBtn" class="primary" aria-controls="shiftPreview" aria-expanded="false">平移与帧率</button>
         </div>
       </div>
       <div id="stats" class="stats" aria-live="polite"></div>
       <p id="guard" hidden></p>
-      <section id="shiftPreview" class="shift-preview" aria-label="平移复查" hidden>
+      <section id="shiftPreview" class="shift-preview" aria-label="时间轴复查" hidden>
         <div class="shift-head">
-          <div><h3>平移复查</h3><p id="shiftAdvice"></p></div>
+          <div><h3>时间轴复查</h3><p id="shiftAdvice"></p></div>
           <form id="shiftForm" class="shift-controls">
+            <label class="rate-toggle"><input id="useRate" type="checkbox" aria-controls="rateFields">换算帧率</label>
+            <span class="rate-fields" id="rateFields" hidden>
+              <label>原帧率 <select id="rateFrom"></select></label>
+              <label>新帧率 <select id="rateTo"></select></label>
+            </span>
             <label>平移毫秒数 <input id="shiftMs" type="text" maxlength="17" autocomplete="off" placeholder="留空自动估算"></label>
             <button class="quiet" type="submit">重新预览</button>
             <button class="quiet" type="button" id="autoShift">恢复建议</button>
@@ -98,7 +103,7 @@
       <p class="caption">配对依据时间顺序与重叠程度。请人工核对译文及拆分、合并的字幕。筛选只改变问题明细的显示。JSON 和 CSV 保留全部问题，不含字幕正文与文件名。</p>
     </section>
   </main>
-  <footer><span>CueForge v0.3.0</span><span>离线运行 · 保留原文件</span></footer>
+  <footer><span>CueForge v0.4.0</span><span>离线运行 · 保留原文件</span></footer>
   <script src="core.js"></script>
   <script src="app.js"></script>
 </body>

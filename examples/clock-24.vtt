@@ -1,0 +1,15 @@
+WEBVTT
+
+NOTE The same frame count at 24 fps.
+
+gate
+00:10.000 --> 00:12.500 align:start
+The doors open.
+
+platform
+00:25.000 --> 00:27.500
+The platform is empty.
+
+clock
+00:30.000 --> 00:32.500
+The clock stops.

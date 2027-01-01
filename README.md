@@ -2,7 +2,7 @@
 
 Check a translated or retimed subtitle file against a reference before delivery. The Chinese-language interface runs locally in your browser. It works with two UTF-8 SRT or WebVTT files, even if their formats differ.
 
-**[Download CueForge.html](https://github.com/yeliuben-cloud/cueforge/releases/download/v0.3.0/CueForge.html)** · [ZIP and checksums](https://github.com/yeliuben-cloud/cueforge/releases/tag/v0.3.0) · [中文说明](README.zh-CN.md)
+**[Download CueForge.html](https://github.com/yeliuben-cloud/cueforge/releases/download/v0.4.0/CueForge.html)** · [ZIP and checksums](https://github.com/yeliuben-cloud/cueforge/releases/tag/v0.4.0) · [中文说明](README.zh-CN.md)
 
 Open the downloaded HTML in a modern browser. No installation, account or media upload is required. The app makes no network requests. To run the source version, open `index.html` with the JavaScript and CSS files beside it.
 
@@ -11,7 +11,7 @@ Open the downloaded HTML in a modern browser. No installation, account or media 
 1. Click **载入示例**. With the default settings you should see 3 matched pairs, 1 error and 5 warnings. The last two delivery cues overlap.
 2. Read the two bars on each row. Blue is the reference. Green or amber is the delivery. Each row has its own time scale. A positive start offset means the delivery cue begins later.
 3. Choose **导出 JSON** or **导出 CSV** for a report. Both formats identify the source track and one-based line number. A missing caption points to the reference. No caption text or file names are included in reports.
-4. Choose **预览平移** to preview a new copy shifted by the negative median start offset. In the sample, the first cue moves from 1.420 s to 0.720 s. Use **下载平移副本** to save it. A shift moves every delivery cue equally, so the overlap remains.
+4. Choose **平移与帧率** to preview a new copy shifted by the negative median start offset. In the sample, the first cue moves from 1.420 s to 0.720 s. Use **下载平移副本** to save it. A shift moves every delivery cue equally, so the overlap remains.
 
 For real files, select or drop one file into each panel. Adjust the thresholds and click **开始检查**. A change to either input or any threshold invalidates the old results. Files and reports remain in memory until you reload or close the page.
 
@@ -42,7 +42,7 @@ Pass the reference first. One track may be `-` for stdin. The CLI accepts `--max
 
 ## Check a proposed shift before delivery
 
-Choose **预览平移** to re-parse a temporary copy, pair the two tracks again and compare the metrics. Enter a signed number of milliseconds and choose **重新预览** to test another offset. A negative value moves cues earlier. **恢复建议** returns to the negative rounded median. Each preview starts from the original delivery, even after several edits.
+Choose **平移与帧率** to re-parse a temporary copy, pair the two tracks again and compare the metrics. Enter a signed number of milliseconds and choose **重新预览** to test another offset. A negative value moves cues earlier. **恢复建议** returns to the negative rounded median. Each preview starts from the original delivery, even after several edits.
 
 ```sh
 node cli.cjs examples/reference.srt examples/delivery.vtt --preview-shift
@@ -65,6 +65,21 @@ The mixed SRT/WebVTT example moves the delivery 700 ms earlier.
 The CLI never writes a subtitle copy. JSON contains both sets of measurements, thresholds, alerts and `pairChanges` with original block line numbers. CSV contains one row per metric and aggregate pair changes. Neither includes filenames, cue text or identifiers. In the browser, **导出复查 JSON** and **下载平移副本** are separate actions. The original review stays visible beneath the preview.
 
 A shift preview exits 1 for a blocked shift or errors in either scan. With `--strict`, warnings in either scan and preview alerts also trigger 1. Invalid CLI arguments still exit 2. If no pairs exist or the suggestion is zero, use a known manual offset to test a nonzero shift. Manual values override the automatic estimate, including when both flags are supplied. Formatting problems, inline WebVTT timestamps and times below zero still block the copy.
+
+## Change playback speed for the same frames
+
+Use this when the same sequence of frames plays at a different rate. A video re-encoded at a different frame rate with unchanged running time needs no such conversion. Check the actual cut and its duration first.
+
+Load [clock-25.srt](examples/clock-25.srt) as the reference and [clock-24.vtt](examples/clock-24.vtt) as the delivery. Click **开始检查 → 平移与帧率**, enable **换算帧率** and select 24 → 25. Leave the shift empty and choose **重新预览**. The median start offset goes from +1,000 ms to 0. The last end moves from 32.500 s to 31.200 s. Review reading speed and pair changes, then use **下载变速副本** to save a copy.
+
+```sh
+node cli.cjs examples/clock-25.srt examples/clock-24.vtt --rate 24 25
+node cli.cjs examples/clock-25.srt examples/clock-24.vtt --rate 24 25 --shift-ms 100 --format json
+```
+
+Choose two different rates from `24000/1001`, `24`, `25`, `30000/1001`, `30`, `48`, `50`, `60000/1001` and `60`. Each original timestamp is multiplied by the source rate divided by the destination rate, rounded once to the nearest millisecond with ties up, then shifted by the optional integer offset. With `--rate` the default offset is zero. Omit `--preview-shift`. The CLI prints the comparison only.
+
+The preview refuses negative timestamps, collapsed durations and embedded WebVTT timestamps. The JSON report uses `cueforge-rate/1`, records the exact ratio and includes the first start and last end before and after conversion. Timing metadata outside the cue boundaries remains as supplied. Check any external media clock mappings independently.
 
 ## What gets checked
 
@@ -90,7 +105,7 @@ Each track can contain up to 10,000 cues and 8 MiB. Use timestamps with three fr
 Node.js 20 or newer is sufficient for the developer commands. No package installation is needed.
 
 ```sh
-node --test test.cjs regression.test.cjs cli.test.cjs shift.test.cjs
+node --test test.cjs regression.test.cjs cli.test.cjs shift.test.cjs rate.test.cjs
 node build.cjs
 ```
 

@@ -23,6 +23,8 @@
     "bad-shift": "请输入整数毫秒数，例如 -350 或 120。时间戳需在可表示范围内。",
     "no-pairs": "没有可用于估算的配对。可输入已知偏移量再预览。",
     "zero-shift": "平移量为零，无需生成副本。可输入其他偏移量再预览。",
+    "collapsed-cue": "换算后有字幕时长不足 1 毫秒，已停止导出。",
+    "bad-rate": "请选择两个不同的帧率。",
     "round-trip": "复查无法还原原始字幕结构，已停止导出。",
     "invalid-track": "请先修复字幕格式再平移。",
     "threshold": "请检查数值范围。"
@@ -48,12 +50,18 @@
     result = null;
     clearPreview();
     $("shiftMs").value = "";
+    $("useRate").checked = false;
+    $("rateFrom").value = "24";
+    $("rateTo").value = "25";
+    $("rateFields").hidden = true;
+    $("shiftMs").placeholder = "留空自动估算";
+    text("downloadShift", "下载平移副本");
     text("shiftAdvice", "");
     $("issueFilter").replaceChildren();
     text("issueCount", "");
     $("report").hidden = $("shiftPreview").hidden = $("notice").hidden = true;
     $("shiftBtn").setAttribute("aria-expanded", "false");
-    text("shiftBtn", "预览平移");
+    text("shiftBtn", "平移与帧率");
     $("emptyState").hidden = false;
     const ready = !!(tracks.ref && tracks.cand);
     $("runBtn").disabled = !ready;
@@ -208,6 +216,14 @@
     $("shiftBtn").disabled = !!reason;
     $("guard").hidden = !reason;
     text("guard", failures[reason] || "");
+    const converting = $("useRate").checked;
+    $("rateFields").hidden = !converting;
+    $("shiftMs").placeholder = converting ? "留空为 0" : "留空自动估算";
+    text("downloadShift", converting ? "下载变速副本" : "下载平移副本");
+    if (converting) {
+      text("shiftAdvice", "仅适用于相同画面帧数改变播放速度。先按原帧率 ÷ 新帧率换算，再平移。留空不额外平移。");
+      return;
+    }
     text("shiftAdvice", (offset === null ? "无法自动估算" : "建议 " + ms(offset)) + " · 负数提前，正数延后");
   }
   function runPreview() {
@@ -216,7 +232,8 @@
     const input = $("shiftMs").value.trim();
     try {
       if (input && !/^[+-]?\d+$/.test(input)) throw Error("bad-shift");
-      preview = C.previewShift(result, input ? Number(input) : null);
+      const rate = $("useRate").checked ? { from: $("rateFrom").value, to: $("rateTo").value } : null;
+      preview = C.previewShift(result, input ? Number(input) : null, rate);
       if (preview.blocked) throw Error(preview.blocked);
     } catch (error) {
       $("shiftStatus").className = "attention";
@@ -227,10 +244,14 @@
     const p = preview, cue = tracks.cand.cues[0];
     const status = p.alerts.map(code => alerts[code]).join("、");
     $("shiftStatus").className = status ? "attention" : "";
-    text("shiftText", (p.mode === "manual" ? "手动" : "建议") + "平移 " + ms(p.shiftMs) +
+    text("shiftText", p.rate ? p.rate.from + " → " + p.rate.to + " fps · 额外平移 " + ms(p.shiftMs) +
+      " · 首条起点 " + clock(p.range.firstBefore) + " → " + clock(p.range.firstAfter) :
+      (p.mode === "manual" ? "手动" : "建议") + "平移 " + ms(p.shiftMs) +
       " · 首条起点 " + clock(cue.start) + " → " + clock(cue.start + p.shiftMs));
     text("shiftDetail", (status ? status + "，请核对时间线。" : "") +
-      "原配对解除 " + p.pairsLost + " 组，新增 " + p.pairsGained + " 组。整体平移不会改变字幕时长和同轨重叠。");
+      "原配对解除 " + p.pairsLost + " 组，新增 " + p.pairsGained + " 组。" +
+      (p.rate ? "末尾时间 " + clock(p.range.endBefore) + " → " + clock(p.range.endAfter) +
+        "。变速会影响时长与阅读速度，请核对完整报告。" : "整体平移不会改变字幕时长和同轨重叠。"));
     const show = n => n == null ? "—" : String(Number(n.toFixed(2)));
     for (const [key, label] of Object.entries(shiftLabels)) {
       const a = p.before[key], b = p.after[key];
@@ -302,19 +323,26 @@
     const box = $("shiftPreview");
     box.hidden = !box.hidden;
     $("shiftBtn").setAttribute("aria-expanded", String(!box.hidden));
-    $("shiftBtn").textContent = box.hidden ? "预览平移" : "收起复查";
+    $("shiftBtn").textContent = box.hidden ? "平移与帧率" : "收起复查";
     if (!box.hidden && !preview) runPreview();
   };
   $("shiftForm").onsubmit = event => { event.preventDefault(); runPreview(); };
   $("shiftMs").oninput = () => { clearPreview(); text("shiftText", "数值已更改，请重新预览后再导出。"); };
-  $("autoShift").onclick = () => { $("shiftMs").value = ""; runPreview(); };
+  for (const id of ["rateFrom", "rateTo"]) {
+    for (const value of C.frameRates) $(id).append(new Option(value, value));
+    $(id).onchange = () => $("shiftMs").oninput();
+  }
+  $("useRate").onchange = () => { prepareShift(); $("shiftMs").oninput(); };
+  $("autoShift").onclick = () => {
+    $("shiftMs").value = ""; $("useRate").checked = false; prepareShift(); runPreview();
+  };
   $("previewJson").onclick = () => {
     if (preview?.after && !$("shiftPreview").hidden)
-      download("cueforge-shift-preview.json", JSON.stringify(preview, null, 2) + "\n", "application/json");
+      download(preview.rate ? "cueforge-rate-preview.json" : "cueforge-shift-preview.json", JSON.stringify(preview, null, 2) + "\n", "application/json");
   };
   $("downloadShift").onclick = () => {
     if (preview?.after && result && !$("shiftPreview").hidden)
-      download("cueforge-shifted." + tracks.cand.format, C.shiftedCopy(preview), "text/plain;charset=utf-8");
+      download((preview.rate ? "cueforge-retimed." : "cueforge-shifted.") + tracks.cand.format, C.shiftedCopy(preview), "text/plain;charset=utf-8");
   };
   $("sampleBtn").onclick = () => {
     loadId.ref++;

@@ -6,7 +6,7 @@
   else root.CueForge = factory();
 })(this, function () {
   const MAX_CUES = 10000, MAX_BYTES = 8 * 1024 * 1024;
-  const VERSION = "0.3.0";
+  const VERSION = "0.4.0";
   const encoder = new TextEncoder();
   // Source offsets are private. Reports and serialized analysis results need no raw source.
   const sources = new WeakMap();
@@ -120,19 +120,46 @@
     return track;
   }
 
-  // A shift is a replacement of timestamp spans only. Never rebuild from parsed cues.
+  // A fixed frame count plays for oldRate / newRate times the duration.
+  // Use fractions all the way to the single millisecond rounding step.
+  const frameRates = Object.freeze(["24000/1001", "24", "25", "30000/1001", "30", "48", "50", "60000/1001", "60"]);
+  function rateChange(from, to) {
+    const left = String(from), right = String(to);
+    if (!frameRates.includes(left) || !frameRates.includes(right) || left === right) throw Error("bad-rate");
+    const [a, b = 1] = left.split("/").map(Number), [c, d = 1] = right.split("/").map(Number);
+    const n = a * d, m = b * c;
+    let x = n, y = m;
+    while (y) [x, y] = [y, x % y];
+    return { from: left, to: right, numerator: n / x, denominator: m / x };
+  }
+  function convert(ms, shift, rate) {
+    if (!rate) return ms + shift;
+    const d = BigInt(rate.denominator);
+    const scaled = (BigInt(ms) * BigInt(rate.numerator) + d / 2n) / d;
+    return Number(scaled + BigInt(shift));
+  }
+
+  // Replace only timestamp spans. Never rebuild the track from parsed cue text.
   function serialize(track, shift = 0) {
+    return rewrite(track, shift, null);
+  }
+  function rewrite(track, shift, rate) {
     const source = sources.get(track);
     if (!source?.valid) throw Error("invalid-track");
     if (!Number.isSafeInteger(shift)) throw Error("bad-shift");
-    if (!shift) return source.input;
+    if (!shift && !rate) return source.input;
     if (source.inline) throw Error("inline-time");
     const chunks = [];
-    let pos = 0;
+    let pos = 0, start = null;
     for (const { offset, token, ms } of source.stamps) {
-      const moved = ms + shift;
+      const moved = convert(ms, shift, rate);
       if (moved < 0) throw Error("negative-time");
       if (!Number.isSafeInteger(moved)) throw Error("bad-shift");
+      if (start === null) start = moved;
+      else {
+        if (moved <= start) throw Error("collapsed-cue");
+        start = null;
+      }
       let out = formatTime(moved, token.includes("."));
       const firstColon = token.indexOf(":");
       if (firstColon === token.lastIndexOf(":")) {
@@ -316,10 +343,11 @@
     return changes;
   }
 
-  function previewShift(result, requested = null) {
+  function previewShift(result, requested = null, rates = null) {
+    const rate = rates === null ? null : rateChange(rates.from, rates.to);
     const { offset, reason } = shiftOptions(result);
     const { reference, candidate } = reviews.get(result);
-    const shift = requested ?? offset;
+    const shift = requested ?? (rate ? 0 : offset);
     if (shift !== null && !Number.isSafeInteger(shift)) throw Error("bad-shift");
     const preview = {
       tool: "CueForge", toolVersion: VERSION, format: "cueforge-shift/1",
@@ -327,22 +355,34 @@
       settings: { ...result.settings }, before: measurements(result), after: null,
       blocked: null, pairsLost: null, pairsGained: null, pairChanges: [], alerts: []
     };
-    preview.blocked = reason || (shift === null ? "no-pairs" : shift === 0 ? "zero-shift" : null);
+    if (rate) {
+      preview.format = "cueforge-rate/1";
+      preview.mode = "rate";
+      preview.rate = rate;
+      preview.suggestedMs = null;
+      preview.range = null;
+    }
+    preview.blocked = reason || (shift === null ? "no-pairs" : !rate && shift === 0 ? "zero-shift" : null);
     if (preview.blocked) return preview;
     let text, moved;
     try {
-      text = serialize(candidate, shift);
+      text = rewrite(candidate, shift, rate);
       moved = parse(text, "shifted." + candidate.format);
     } catch (e) {
-      if (!["negative-time", "inline-time", "bad-shift", "invalid-track", "too-large", "too-many"].includes(e.message)) throw e;
+      if (!["collapsed-cue", "negative-time", "inline-time", "bad-shift", "invalid-track", "too-large", "too-many"].includes(e.message)) throw e;
       preview.blocked = e.message;
       return preview;
     }
     if (moved.errors.length || moved.cues.length !== candidate.cues.length ||
-        moved.cues.some((c, i) => c.start !== candidate.cues[i].start + shift ||
-          c.end !== candidate.cues[i].end + shift || c.text !== candidate.cues[i].text)) {
+        moved.cues.some((c, i) => c.start !== convert(candidate.cues[i].start, shift, rate) ||
+          c.end !== convert(candidate.cues[i].end, shift, rate) || c.text !== candidate.cues[i].text)) {
       preview.blocked = "round-trip";
       return preview;
+    }
+    if (rate) {
+      const endTime = track => track.cues.reduce((end, cue) => Math.max(end, cue.end), 0);
+      preview.range = { firstBefore: candidate.cues[0].start, firstAfter: moved.cues[0].start,
+        endBefore: endTime(candidate), endAfter: endTime(moved) };
     }
     const checked = analyze(reference, moved, result.settings);
     preview.pairChanges = pairChanges(result, checked);
@@ -366,9 +406,12 @@
 
   function previewCsv(preview) {
     const keys = Object.keys(preview.before);
-    const rows = ["mode,shiftMs,blocked,metric,before,after,pairsLost,pairsGained,alerts"];
+    const extra = preview.rate ? ",sourceRate,targetRate,numerator,denominator" : "";
+    const rate = preview.rate;
+    const fields = rate ? ["fps " + rate.from, "fps " + rate.to, rate.numerator, rate.denominator] : [];
+    const rows = ["mode,shiftMs,blocked,metric,before,after,pairsLost,pairsGained,alerts" + extra];
     for (const k of keys) rows.push([preview.mode, preview.shiftMs, preview.blocked, k, preview.before[k],
-      preview.after?.[k], preview.pairsLost, preview.pairsGained, preview.alerts.join("|")].join(","));
+      preview.after?.[k], preview.pairsLost, preview.pairsGained, preview.alerts.join("|"), ...fields].join(","));
     return rows.join("\r\n") + "\r\n";
   }
 
@@ -389,6 +432,6 @@
       return columns.map(key => quote(item[key])).join(",");
     })].join("\r\n") + "\r\n";
   }
-  return { shiftOptions, previewShift, shiftedCopy, previewCsv,
+  return { frameRates, rateChange, shiftOptions, previewShift, shiftedCopy, previewCsv,
     MAX_CUES, MAX_BYTES, VERSION, parse, serialize, analyze, report, csv, formatTime, stripTags };
 });

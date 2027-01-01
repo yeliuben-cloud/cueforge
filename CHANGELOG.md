@@ -1,5 +1,11 @@
 # CueForge releases
 
+## 0.4.0 — 2027-01-01
+
+- Preview a playback speed change across nine integer and fractional rates. Compute a rational conversion, then optionally shift by integer milliseconds.
+- Recheck pairing, reading speed, durations, gaps and overlaps before downloading a retimed SRT or WebVTT copy. Refuse timestamps that collapse a cue.
+- Add `--rate FROM TO`, a three-cue example, tests for all 72 supported directed rate pairs and separate rate metadata in text-free reports.
+
 ## 0.3.0 — 2027-01-01
 
 - Recheck an automatic or manual timing change before saving a copy. The original review and its filters stay intact.
