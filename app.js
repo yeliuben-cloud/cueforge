@@ -20,6 +20,10 @@
     "encoding": "无法以 UTF-8 读取，请转换编码后重试。",
     "negative-time": "平移会让字幕早于零点，请先手动检查时间轴。",
     "inline-time": "WebVTT 正文内还有时间戳，暂不支持整体平移。",
+    "bad-shift": "请输入整数毫秒数，例如 -350 或 120。时间戳需在可表示范围内。",
+    "no-pairs": "没有可用于估算的配对。可输入已知偏移量再预览。",
+    "zero-shift": "平移量为零，无需生成副本。可输入其他偏移量再预览。",
+    "round-trip": "复查无法还原原始字幕结构，已停止导出。",
     "invalid-track": "请先修复字幕格式再平移。",
     "threshold": "请检查数值范围。"
   };
@@ -39,13 +43,17 @@
   }
   const ms = n => n == null ? "—" : (n > 0 ? "+" : "") + Math.round(n) + " ms";
   const clock = t => C.formatTime(t, true).replace(/^00:/, "");
-  let result = null, shifted = null;
+  let result = null, preview = null;
   function resetReport() {
-    result = shifted = null;
+    result = null;
+    clearPreview();
+    $("shiftMs").value = "";
+    text("shiftAdvice", "");
     $("issueFilter").replaceChildren();
     text("issueCount", "");
     $("report").hidden = $("shiftPreview").hidden = $("notice").hidden = true;
     $("shiftBtn").setAttribute("aria-expanded", "false");
+    text("shiftBtn", "预览平移");
     $("emptyState").hidden = false;
     const ready = !!(tracks.ref && tracks.cand);
     $("runBtn").disabled = !ready;
@@ -181,26 +189,72 @@
     showFindings();
   }
   $("issueFilter").onchange = showFindings;
+  const shiftLabels = { paired: "配对数", medianOffset: "中位偏移（ms）", p90AbsOffset: "绝对偏移 P90（ms）",
+    errors: "错误", warnings: "警告", DRIFT: "偏移超限", NO_OVERLAP: "配对无交集", MISSING: "缺段",
+    EXTRA: "多余", OVERLAP: "交付轨重叠", GAP: "间隔过短", CPS: "阅读速度超限", SHORT: "过短", LONG: "过长" };
+  const alerts = { PAIR_LOSS: "原配对有变化", NO_PAIRS: "复查后没有配对", MORE_ERRORS: "错误增加",
+    MORE_WARNINGS: "警告增加", HIGHER_P90: "绝对偏移 P90 增大" };
+  function clearPreview() {
+    preview = null;
+    $("downloadShift").disabled = $("previewJson").disabled = true;
+    $("shiftMetrics").replaceChildren();
+    $("changedPairs").replaceChildren();
+    $("shiftStatus").className = "";
+    text("shiftText", "");
+    text("shiftDetail", "");
+  }
   function prepareShift() {
-    const s = result.stats;
-    const offset = -Math.round(s.medianOffset);
-    let reason = "";
-    if (tracks.ref.errors.length || tracks.cand.errors.length) reason = "请先修复字幕格式再平移。";
-    else if (!s.paired) reason = "没有配对字幕，无法估算整体偏移。";
-    else if (!offset) reason = "起点偏移中位数约为零，无需整体平移。";
-    else {
-      try { shifted = C.serialize(tracks.cand, offset); }
-      catch (e) { reason = failures[e.message] || "未能安全生成副本。"; }
-    }
+    const { offset, reason } = C.shiftOptions(result);
     $("shiftBtn").disabled = !!reason;
     $("guard").hidden = !reason;
-    text("guard", reason);
-    if (reason) return;
-    const cue = tracks.cand.cues[0];
-    text("shiftText", "交付轨整体平移 " + ms(offset) + " · 共 " + s.candidate + " 条");
-    text("shiftDetail", "首条起点 " + clock(cue.start) + " → " + clock(cue.start + offset) +
-      "。根据 " + s.paired + " 组配对估算，仍需核对缺段、重叠及变速。");
+    text("guard", failures[reason] || "");
+    text("shiftAdvice", (offset === null ? "无法自动估算" : "建议 " + ms(offset)) + " · 负数提前，正数延后");
   }
+  function runPreview() {
+    clearPreview();
+    if (!result) return;
+    const input = $("shiftMs").value.trim();
+    try {
+      if (input && !/^[+-]?\d+$/.test(input)) throw Error("bad-shift");
+      preview = C.previewShift(result, input ? Number(input) : null);
+      if (preview.blocked) throw Error(preview.blocked);
+    } catch (error) {
+      $("shiftStatus").className = "attention";
+      text("shiftText", failures[error.message] || "无法生成平移副本，请检查原文件。");
+      return;
+    }
+    $("downloadShift").disabled = $("previewJson").disabled = false;
+    const p = preview, cue = tracks.cand.cues[0];
+    const status = p.alerts.map(code => alerts[code]).join("、");
+    $("shiftStatus").className = status ? "attention" : "";
+    text("shiftText", (p.mode === "manual" ? "手动" : "建议") + "平移 " + ms(p.shiftMs) +
+      " · 首条起点 " + clock(cue.start) + " → " + clock(cue.start + p.shiftMs));
+    text("shiftDetail", (status ? status + "，请核对时间线。" : "") +
+      "原配对解除 " + p.pairsLost + " 组，新增 " + p.pairsGained + " 组。整体平移不会改变字幕时长和同轨重叠。");
+    const show = n => n == null ? "—" : String(Number(n.toFixed(2)));
+    for (const [key, label] of Object.entries(shiftLabels)) {
+      const a = p.before[key], b = p.after[key];
+      if (Object.hasOwn(labels, key) && !a && !b) continue;
+      const item = element("div", "shift-stat");
+      const values = element("strong", "");
+      const score = n => key === "paired" ? -n : Math.abs(n);
+      const cls = a == null || b == null || score(a) === score(b) ? "" : score(b) < score(a) ? "better" : "worse";
+      values.append(element("span", "", show(a)), element("span", "arrow", "→"), element("span", cls, show(b)));
+      item.append(element("span", "", label), values);
+      $("shiftMetrics").append(item);
+    }
+    if (p.pairChanges.length) {
+      const box = $("changedPairs");
+      box.append(element("b", "", "对应关系变化 · 按原文件行号核对"));
+      for (const row of p.pairChanges.slice(0, 8)) {
+        const line = n => n === null ? "未配对" : "第 " + n + " 行";
+        box.append(element("p", "", "参考轨 " + line(row.referenceLine) + " · 交付轨 " +
+          line(row.beforeLine) + " → " + line(row.afterLine)));
+      }
+      if (p.pairChanges.length > 8) box.append(element("p", "", "仅展示前 8 项，复查 JSON 包含全部变化。"));
+    }
+  }
+
   function run() {
     if (!tracks.ref || !tracks.cand || !$("controls").reportValidity()) return;
     resetReport();
@@ -245,12 +299,22 @@
   $("jsonBtn").onclick = () => result && download("cueforge-report.json", C.report(result), "application/json");
   $("csvBtn").onclick = () => result && download("cueforge-findings.csv", C.csv(result), "text/csv;charset=utf-8");
   $("shiftBtn").onclick = () => {
-    $("shiftPreview").hidden = !$("shiftPreview").hidden;
-    $("shiftBtn").setAttribute("aria-expanded", String(!$("shiftPreview").hidden));
+    const box = $("shiftPreview");
+    box.hidden = !box.hidden;
+    $("shiftBtn").setAttribute("aria-expanded", String(!box.hidden));
+    $("shiftBtn").textContent = box.hidden ? "预览平移" : "收起复查";
+    if (!box.hidden && !preview) runPreview();
+  };
+  $("shiftForm").onsubmit = event => { event.preventDefault(); runPreview(); };
+  $("shiftMs").oninput = () => { clearPreview(); text("shiftText", "数值已更改，请重新预览后再导出。"); };
+  $("autoShift").onclick = () => { $("shiftMs").value = ""; runPreview(); };
+  $("previewJson").onclick = () => {
+    if (preview?.after && !$("shiftPreview").hidden)
+      download("cueforge-shift-preview.json", JSON.stringify(preview, null, 2) + "\n", "application/json");
   };
   $("downloadShift").onclick = () => {
-    if (shifted && result && !$("shiftPreview").hidden)
-      download("cueforge-shifted." + tracks.cand.format, shifted, "text/plain;charset=utf-8");
+    if (preview?.after && result && !$("shiftPreview").hidden)
+      download("cueforge-shifted." + tracks.cand.format, C.shiftedCopy(preview), "text/plain;charset=utf-8");
   };
   $("sampleBtn").onclick = () => {
     loadId.ref++;

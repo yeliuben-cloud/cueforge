@@ -55,10 +55,28 @@
       </div>
       <div id="stats" class="stats" aria-live="polite"></div>
       <p id="guard" hidden></p>
-      <div id="shiftPreview" class="shift-preview" hidden>
-        <div><b id="shiftText"></b><p id="shiftDetail"></p></div>
-        <button id="downloadShift" class="primary">下载平移副本</button>
-      </div>
+      <section id="shiftPreview" class="shift-preview" aria-label="平移复查" hidden>
+        <div class="shift-head">
+          <div><h3>平移复查</h3><p id="shiftAdvice"></p></div>
+          <form id="shiftForm" class="shift-controls">
+            <label>平移毫秒数 <input id="shiftMs" type="text" maxlength="17" autocomplete="off" placeholder="留空自动估算"></label>
+            <button class="quiet" type="submit">重新预览</button>
+            <button class="quiet" type="button" id="autoShift">恢复建议</button>
+          </form>
+        </div>
+        <div role="status" id="shiftStatus">
+          <b id="shiftText"></b><p id="shiftDetail"></p>
+        </div>
+        <div class="shift-metrics" id="shiftMetrics"></div>
+        <div id="changedPairs"></div>
+        <div class="shift-actions">
+          <p>预览使用原始交付轨和当前阈值。下方主报告保持不变。</p>
+          <div class="report-actions">
+            <button id="previewJson" class="quiet" disabled>导出复查 JSON</button>
+            <button id="downloadShift" class="primary" disabled>下载平移副本</button>
+          </div>
+        </div>
+      </section>
       <div class="report-grid">
         <section class="timeline-panel" aria-label="时间线配对">
           <div class="panel-head"><h3>时间线配对</h3><span id="pairHint"></span></div>
@@ -80,7 +98,7 @@
       <p class="caption">配对依据时间顺序与重叠程度。请人工核对译文及拆分、合并的字幕。筛选只改变问题明细的显示。JSON 和 CSV 保留全部问题，不含字幕正文与文件名。</p>
     </section>
   </main>
-  <footer><span>CueForge v0.2.0</span><span>离线运行 · 保留原文件</span></footer>
+  <footer><span>CueForge v0.3.0</span><span>离线运行 · 保留原文件</span></footer>
   <script src="core.js"></script>
   <script src="app.js"></script>
 </body>

@@ -9,12 +9,15 @@ const help = `CueForge · check two subtitle tracks without copying their text i
   node cli.cjs --strict --max-drift 250 reference.vtt -
 
   --format summary|json|csv   default summary
+  --preview-shift             recheck a temporary copy using the negative median
+  --shift-ms N                preview a manual shift instead, signed integer ms
   --strict                    flag warnings as well as errors
   --max-drift N               maximum start offset in ms (0–5000, default 500)
   --max-cps N                 characters per second (1–100, default 20)
   --min-gap N                 minimum delivery gap in ms (0–2000, default 80)
   --                          treat remaining arguments as paths
 
+Preview mode checks the original and the copy. Blocked shifts exit 1.
 One input may be - for UTF-8 stdin. Exit 0 on success, 1 for flagged findings,
 2 for argument, input or resource errors. Input files are never modified.
 `;
@@ -26,7 +29,7 @@ const limits = new Map([
 
 function parseArgs(args) {
   const paths = [], seen = new Set(), config = {};
-  let literal = false, format = "summary", strict = false;
+  let literal = false, format = "summary", strict = false, preview = false, shift = null;
   for (let i = 0; i < args.length; i++) {
     const token = args[i];
     if (literal || token === "-" || !token.startsWith("-")) { paths.push(token); continue; }
@@ -35,6 +38,14 @@ function parseArgs(args) {
     if (seen.has(token)) throw Error("Repeated option. See --help.");
     seen.add(token);
     if (token === "--strict") strict = true;
+    else if (token === "--preview-shift") preview = true;
+    else if (token === "--shift-ms") {
+      const value = args[++i];
+      if (!/^[+-]?\d+$/.test(value) || !Number.isSafeInteger(Number(value)))
+        throw Error("--shift-ms expects a signed integer in milliseconds.");
+      preview = true;
+      shift = Number(value);
+    }
     else if (token === "--format") {
       format = args[++i];
       if (!["summary", "json", "csv"].includes(format)) throw Error("Invalid format.");
@@ -47,7 +58,7 @@ function parseArgs(args) {
   }
   if (paths.length !== 2 || paths.some(p => !p) || paths.every(p => p === "-"))
     throw Error("Supply two tracks. Only one may be stdin. See --help.");
-  return { paths, format, strict, config };
+  return { paths, format, strict, config, preview, shift };
 }
 
 async function read(file, track) {
@@ -85,12 +96,37 @@ function summary(result) {
   return lines.join("\n") + "\n";
 }
 
+function shiftSummary(p) {
+  const lines = ["Shift preview (" + p.mode + ") · " + (p.shiftMs === null ? "n/a" : p.shiftMs + " ms")];
+  if (p.blocked) return lines[0] + "\nBlocked: " + p.blocked + "\n";
+  const show = v => v === null ? "n/a" : Number(v.toFixed(2));
+  for (const key of Object.keys(p.before)) {
+    lines.push(key + "\t" + show(p.before[key]) + " -> " + show(p.after[key]));
+  }
+  lines.push(p.pairsLost + " pairs lost · " + p.pairsGained + " gained");
+  for (const change of p.pairChanges) {
+    lines.push("REFERENCE " + change.referenceLine + " · DELIVERY " +
+      (change.beforeLine ?? "-") + " -> " + (change.afterLine ?? "-"));
+  }
+  if (p.alerts.length) lines.push("Review: " + p.alerts.join(", "));
+  return lines.join("\n") + "\n";
+}
+
 async function run(args) {
   const opts = parseArgs(args);
   if (opts.help) return process.stdout.write(help);
   const ref = await read(opts.paths[0], "Reference");
   const delivery = await read(opts.paths[1], "Delivery");
   const result = C.analyze(ref, delivery, opts.config);
+  if (opts.preview) {
+    const p = C.previewShift(result, opts.shift);
+    const content = opts.format === "json" ? JSON.stringify(p, null, 2) + "\n" :
+      opts.format === "csv" ? C.previewCsv(p) : shiftSummary(p);
+    process.stdout.write(content);
+    if (p.blocked || p.before.errors || p.after.errors ||
+        (opts.strict && (p.before.warnings || p.after.warnings || p.alerts.length))) process.exitCode = 1;
+    return;
+  }
   const format = { json: C.report, csv: C.csv, summary }[opts.format];
   process.stdout.write(format(result));
   if (result.stats.errors || (opts.strict && result.stats.warnings)) process.exitCode = 1;

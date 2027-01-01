@@ -2,7 +2,7 @@
 
 把已校准的原字幕放在左侧，把翻译稿或重新打轴的版本放在右侧。CueForge 会标出缺段、额外字幕、重叠、时间偏移和阅读速度问题。文件在本机浏览器内处理，无需账号或联网。
 
-**[下载单文件离线版](https://github.com/yeliuben-cloud/cueforge/releases/download/v0.2.0/CueForge.html)** · [下载 ZIP 和校验清单](https://github.com/yeliuben-cloud/cueforge/releases/tag/v0.2.0) · [English](README.md)
+**[下载单文件离线版](https://github.com/yeliuben-cloud/cueforge/releases/download/v0.3.0/CueForge.html)** · [下载 ZIP 和校验清单](https://github.com/yeliuben-cloud/cueforge/releases/tag/v0.3.0) · [English](README.md)
 
 ## 先试一次
 
@@ -36,7 +36,33 @@ node cli.cjs --help
 | 1 | 存在错误，或开启 `--strict` 后存在警告，仍会输出报告 |
 | 2 | 参数错误、无法读取输入、编码无效或超出限制，没有报告 |
 
-参考轨在前，交付轨在后。可以把其中一个文件名换成 `-` 从标准输入读取。`--max-drift` 和 `--min-gap` 使用毫秒，`--max-cps` 使用每秒字符数。摘要、JSON 和 CSV 均不含文件名或字幕原文。重定向请使用新的输出文件名，以免覆盖原字幕。需要平移时请打开网页预览。
+参考轨在前，交付轨在后。可以把其中一个文件名换成 `-` 从标准输入读取。`--max-drift` 和 `--min-gap` 使用毫秒，`--max-cps` 使用每秒字符数。摘要、JSON 和 CSV 均不含文件名或字幕原文。重定向请使用新的输出文件名，以免覆盖原字幕。下载平移副本请打开网页。
+
+## 在保存前复查整条字幕
+
+点 **预览平移** 后，工具会重新解析临时副本，用原阈值重新配对并比较统计。输入带正负号的整数毫秒数再点 **重新预览**，负数提前、正数延后。点 **恢复建议** 可回到起点偏移中位数取整后的反向平移量。每次都从原交付轨开始，反复预览不会累加偏移。
+
+```sh
+node cli.cjs examples/reference.srt examples/delivery.vtt --preview-shift
+node cli.cjs examples/reference.srt examples/delivery.vtt --shift-ms -700 --format json
+node cli.cjs examples/reference.srt examples/delivery.vtt --shift-ms 2000 --format csv
+```
+
+以附带的 SRT 和 WebVTT 文件为例，交付轨整体提前 700 毫秒后得到以下结果。
+
+| 指标 | 平移前 | 平移后 |
+| --- | ---: | ---: |
+| 配对数 | 3 | 3 |
+| 中位偏移 | +700 毫秒 | 0 毫秒 |
+| 绝对偏移 P90 | 940 毫秒 | 536 毫秒 |
+| 错误 / 警告 | 1 / 5 | 1 / 4 |
+| 交付轨重叠 | 1 | 1 |
+
+**配对总数相同，其中一组对应关系发生了变化。** 参考轨第 9 行原本对应交付轨第 11 行，平移后对应第 15 行。请结合原视频核对。整体平移也无法消除同轨重叠。
+
+命令行只输出复查结果，不写入字幕副本。JSON 含前后统计、阈值、提醒及 `pairChanges` 中的原字幕块行号。CSV 每个指标一行，带配对变动总数。两者均省略文件名、正文和字幕标识。网页把 **导出复查 JSON** 和 **下载平移副本** 分开，原报告仍保留在下方。
+
+无法生成预览或前后任一检查有错误时，命令行返回 1。`--strict` 还会把前后警告及复查提醒算作失败。参数错误仍返回 2。无法配对或建议为零时，可输入已知的非零偏移量。若同时使用两个选项，以手动偏移为准。格式错误、WebVTT 正文内嵌时间戳和负时间仍会阻止生成副本。
 
 ## 检查自己的文件
 
@@ -49,7 +75,7 @@ node cli.cjs --help
 
 ## 平移时保留什么
 
-v0.2.0 只替换字幕起止时间，保留 BOM、换行、编号、字幕正文、注释、样式、区域和定位参数。遇到无法解析的字幕块、零时长或逆序字幕时，可以导出报告，暂时不能平移。如果时间会早于零点，或 WebVTT 正文含行内时间戳，工具会解释原因并停止生成副本。
+v0.3.0 只替换字幕起止时间，保留 BOM、换行、编号、字幕正文、注释、样式、区域和定位参数。遇到无法解析的字幕块、零时长或逆序字幕时，可以导出报告，暂时不能平移。如果时间会早于零点，或 WebVTT 正文含行内时间戳，工具会解释原因并停止生成副本。
 
 工具主要检查时间轴和字幕块结构，不逐项验证 WebVTT 样式和定位语法。请保留原稿，并用视频复核平移后的副本。
 
@@ -58,6 +84,6 @@ v0.2.0 只替换字幕起止时间，保留 BOM、换行、编号、字幕正文
 安装 Node.js 20 或更新版本后，在源码目录执行以下命令即可测试并生成 `dist/CueForge.html`。无需安装其他依赖。
 
 ```sh
-node --test test.cjs regression.test.cjs cli.test.cjs
+node --test test.cjs regression.test.cjs cli.test.cjs shift.test.cjs
 node build.cjs
 ```

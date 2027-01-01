@@ -6,10 +6,11 @@
   else root.CueForge = factory();
 })(this, function () {
   const MAX_CUES = 10000, MAX_BYTES = 8 * 1024 * 1024;
-  const VERSION = "0.2.0";
+  const VERSION = "0.3.0";
   const encoder = new TextEncoder();
   // Source offsets are private. Reports and serialized analysis results need no raw source.
   const sources = new WeakMap();
+  const reviews = new WeakMap(), copies = new WeakMap();
   const defaults = Object.freeze({ maxCps: 20, minGap: 80, maxDrift: 500,
     minDuration: 700, maxDuration: 8000, pairTolerance: 1500 });
 
@@ -270,10 +271,105 @@
       if (den) driftRate = points.reduce((s, p) => s + (p[0] - mx) * (p[1] - my), 0) / den - 1;
     }
     const errors = findings.filter(f => f.severity === "error").length;
-    return { rows, findings, settings: cfg, stats: { reference: reference.cues.length,
+    const result = { rows, findings, settings: cfg, stats: { reference: reference.cues.length,
       candidate: candidate.cues.length, paired: offsets.length, medianOffset: percentile(offsets, 0.5),
       p90AbsOffset: percentile(offsets.map(Math.abs), 0.9), driftRate,
       errors, warnings: findings.length - errors } };
+    reviews.set(result, { reference, candidate });
+    return result;
+  }
+
+  // Keep raw text out of the serializable preview, including blocked previews.
+  function measurements(result) {
+    const { paired, medianOffset, p90AbsOffset, errors, warnings } = result.stats;
+    const values = { paired, medianOffset, p90AbsOffset, errors, warnings,
+      DRIFT: 0, NO_OVERLAP: 0, MISSING: 0, EXTRA: 0, OVERLAP: 0, GAP: 0, CPS: 0, SHORT: 0, LONG: 0 };
+    for (const item of result.findings) {
+      if (Object.hasOwn(values, item.code)) values[item.code]++;
+    }
+    return values;
+  }
+
+  function shiftOptions(result) {
+    const tracks = reviews.get(result);
+    if (!tracks) throw Error("invalid-review");
+    const { reference, candidate } = tracks;
+    let reason = null;
+    if (reference.errors.length || candidate.errors.length) reason = "invalid-track";
+    else if (sources.get(candidate)?.inline) reason = "inline-time";
+    const offset = result.stats.paired ? -Math.round(result.stats.medianOffset) || 0 : null;
+    return { reason, offset };
+  }
+
+  function pairChanges(original, checked) {
+    const byReference = new Map();
+    for (const row of checked.rows) {
+      if (row.reference) byReference.set(row.reference.line, row.candidate?.line ?? null);
+    }
+    const changes = [];
+    for (const row of original.rows) {
+      if (!row.reference) continue;
+      const line = row.reference.line, before = row.candidate?.line ?? null;
+      const after = byReference.get(line) ?? null;
+      if (before !== after) changes.push({ referenceLine: line, beforeLine: before, afterLine: after });
+    }
+    return changes;
+  }
+
+  function previewShift(result, requested = null) {
+    const { offset, reason } = shiftOptions(result);
+    const { reference, candidate } = reviews.get(result);
+    const shift = requested ?? offset;
+    if (shift !== null && !Number.isSafeInteger(shift)) throw Error("bad-shift");
+    const preview = {
+      tool: "CueForge", toolVersion: VERSION, format: "cueforge-shift/1",
+      mode: requested === null ? "median" : "manual", shiftMs: shift, suggestedMs: offset,
+      settings: { ...result.settings }, before: measurements(result), after: null,
+      blocked: null, pairsLost: null, pairsGained: null, pairChanges: [], alerts: []
+    };
+    preview.blocked = reason || (shift === null ? "no-pairs" : shift === 0 ? "zero-shift" : null);
+    if (preview.blocked) return preview;
+    let text, moved;
+    try {
+      text = serialize(candidate, shift);
+      moved = parse(text, "shifted." + candidate.format);
+    } catch (e) {
+      if (!["negative-time", "inline-time", "bad-shift", "invalid-track", "too-large", "too-many"].includes(e.message)) throw e;
+      preview.blocked = e.message;
+      return preview;
+    }
+    if (moved.errors.length || moved.cues.length !== candidate.cues.length ||
+        moved.cues.some((c, i) => c.start !== candidate.cues[i].start + shift ||
+          c.end !== candidate.cues[i].end + shift || c.text !== candidate.cues[i].text)) {
+      preview.blocked = "round-trip";
+      return preview;
+    }
+    const checked = analyze(reference, moved, result.settings);
+    preview.pairChanges = pairChanges(result, checked);
+    preview.pairsLost = preview.pairChanges.filter(c => c.beforeLine !== null).length;
+    preview.pairsGained = preview.pairChanges.filter(c => c.afterLine !== null).length;
+    preview.after = measurements(checked);
+    if (preview.pairsLost) preview.alerts.push("PAIR_LOSS");
+    if (!preview.after.paired) preview.alerts.push("NO_PAIRS");
+    if (preview.after.errors > preview.before.errors) preview.alerts.push("MORE_ERRORS");
+    if (preview.after.warnings > preview.before.warnings) preview.alerts.push("MORE_WARNINGS");
+    if (preview.before.p90AbsOffset !== null && preview.after.p90AbsOffset > preview.before.p90AbsOffset)
+      preview.alerts.push("HIGHER_P90");
+    copies.set(preview, text);
+    return preview;
+  }
+
+  function shiftedCopy(preview) {
+    if (!copies.has(preview)) throw Error("no-copy");
+    return copies.get(preview);
+  }
+
+  function previewCsv(preview) {
+    const keys = Object.keys(preview.before);
+    const rows = ["mode,shiftMs,blocked,metric,before,after,pairsLost,pairsGained,alerts"];
+    for (const k of keys) rows.push([preview.mode, preview.shiftMs, preview.blocked, k, preview.before[k],
+      preview.after?.[k], preview.pairsLost, preview.pairsGained, preview.alerts.join("|")].join(","));
+    return rows.join("\r\n") + "\r\n";
   }
 
   function evidence({ severity, code, track, line, relatedLine, value, message }) {
@@ -293,5 +389,6 @@
       return columns.map(key => quote(item[key])).join(",");
     })].join("\r\n") + "\r\n";
   }
-  return { MAX_CUES, MAX_BYTES, VERSION, parse, serialize, analyze, report, csv, formatTime, stripTags };
+  return { shiftOptions, previewShift, shiftedCopy, previewCsv,
+    MAX_CUES, MAX_BYTES, VERSION, parse, serialize, analyze, report, csv, formatTime, stripTags };
 });

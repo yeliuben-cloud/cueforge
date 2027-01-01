@@ -2,7 +2,7 @@
 
 Check a translated or retimed subtitle file against a reference before delivery. The Chinese-language interface runs locally in your browser. It works with two UTF-8 SRT or WebVTT files, even if their formats differ.
 
-**[Download CueForge.html](https://github.com/yeliuben-cloud/cueforge/releases/download/v0.2.0/CueForge.html)** · [ZIP and checksums](https://github.com/yeliuben-cloud/cueforge/releases/tag/v0.2.0) · [中文说明](README.zh-CN.md)
+**[Download CueForge.html](https://github.com/yeliuben-cloud/cueforge/releases/download/v0.3.0/CueForge.html)** · [ZIP and checksums](https://github.com/yeliuben-cloud/cueforge/releases/tag/v0.3.0) · [中文说明](README.zh-CN.md)
 
 Open the downloaded HTML in a modern browser. No installation, account or media upload is required. The app makes no network requests. To run the source version, open `index.html` with the JavaScript and CSS files beside it.
 
@@ -38,7 +38,33 @@ The first two examples intentionally exit **1**. Three pairs have a median start
 | 1 | Errors or strict-mode warnings. The report is still written. |
 | 2 | Invalid arguments, unreadable input, invalid UTF-8 or a resource limit. No report is written. |
 
-Pass the reference first. One track may be `-` for stdin. The CLI accepts `--max-drift` and `--min-gap` in milliseconds and `--max-cps` in characters per second. Summary, JSON and CSV reports omit filenames and caption text. Use a new output filename so shell redirection cannot truncate a source file. Use the browser for shift previews.
+Pass the reference first. One track may be `-` for stdin. The CLI accepts `--max-drift` and `--min-gap` in milliseconds and `--max-cps` in characters per second. Summary, JSON and CSV reports omit filenames and caption text. Use a new output filename so shell redirection cannot truncate a source file. Use the browser to download an edited copy.
+
+## Check a proposed shift before delivery
+
+Choose **预览平移** to re-parse a temporary copy, pair the two tracks again and compare the metrics. Enter a signed number of milliseconds and choose **重新预览** to test another offset. A negative value moves cues earlier. **恢复建议** returns to the negative rounded median. Each preview starts from the original delivery, even after several edits.
+
+```sh
+node cli.cjs examples/reference.srt examples/delivery.vtt --preview-shift
+node cli.cjs examples/reference.srt examples/delivery.vtt --shift-ms -700 --format json
+node cli.cjs examples/reference.srt examples/delivery.vtt --shift-ms 2000 --format csv
+```
+
+The mixed SRT/WebVTT example moves the delivery 700 ms earlier.
+
+| Metric | Before | After |
+| --- | ---: | ---: |
+| Pairs | 3 | 3 |
+| Median offset | +700 ms | 0 ms |
+| P90 absolute offset | 940 ms | 536 ms |
+| Errors / warnings | 1 / 5 | 1 / 4 |
+| Overlaps in the delivery | 1 | 1 |
+
+**One pairing changed even though the count stayed at three.** Reference line 9 moves from delivery line 11 to line 15. Check this against the video. An overall shift cannot remove an overlap within the same track.
+
+The CLI never writes a subtitle copy. JSON contains both sets of measurements, thresholds, alerts and `pairChanges` with original block line numbers. CSV contains one row per metric and aggregate pair changes. Neither includes filenames, cue text or identifiers. In the browser, **导出复查 JSON** and **下载平移副本** are separate actions. The original review stays visible beneath the preview.
+
+A shift preview exits 1 for a blocked shift or errors in either scan. With `--strict`, warnings in either scan and preview alerts also trigger 1. Invalid CLI arguments still exit 2. If no pairs exist or the suggestion is zero, use a known manual offset to test a nonzero shift. Manual values override the automatic estimate, including when both flags are supplied. Formatting problems, inline WebVTT timestamps and times below zero still block the copy.
 
 ## What gets checked
 
@@ -55,7 +81,7 @@ Pairing is one-to-one and follows file order. It first maximizes the number of e
 
 ## What a shift preserves
 
-Version 0.2.0 replaces only the start and end timestamp spans. It preserves the UTF-8 BOM, original line endings, cue identifiers, settings, comments, style and region blocks, and caption text. Parsing issues on either track disable shift previews. A shift that would cross zero, or that would leave embedded WebVTT timestamps behind, is refused. Reports are still available. Keep your originals and check the new copy against the media.
+CueForge replaces only the start and end timestamp spans. It preserves the UTF-8 BOM, original line endings, cue identifiers, settings, comments, style and region blocks, and caption text. Parsing issues on either track disable shift previews. A shift that would cross zero, or that would leave embedded WebVTT timestamps behind, is refused. Reports are still available. Keep your originals and check the new copy against the media.
 
 ## Limits and verification
 
@@ -64,7 +90,7 @@ Each track can contain up to 10,000 cues and 8 MiB. Use timestamps with three fr
 Node.js 20 or newer is sufficient for the developer commands. No package installation is needed.
 
 ```sh
-node --test test.cjs regression.test.cjs cli.test.cjs
+node --test test.cjs regression.test.cjs cli.test.cjs shift.test.cjs
 node build.cjs
 ```
 

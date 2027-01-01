@@ -1,35 +1,47 @@
-✔ the mixed SRT/VTT exercise matches the browser, including related lines (173.3708ms)
-✔ reports omit paths, identifiers, cue content and original text, even for malformed blocks (227.4334ms)
-✔ strict mode escalates warnings, with threshold equality allowed (306.5842ms)
-✔ stdin works on either side and preserves UTF-8 BOM, CRLF and non-ASCII text (396.135ms)
-✔ bad flags, paths and encodings fail without a partial report or a path in stderr (1070.5599ms)
-✔ empty or malformed files can never yield a clean report (4.7033ms)
-✔ a broken block after a valid cue keeps its source location and prevents a partial export (1.1454ms)
-✔ missing separators, empty captions, invalid clocks and non-positive durations fail (1.4906ms)
-✔ WebVTT shift touches only real cue timestamps, even with mixed EOL and no final newline (0.5451ms)
-✔ SRT indices, positions, line endings and UTF-8 BOM survive a shift (0.2887ms)
-✔ negative timestamps, unsafe shifts and unsupported inline WebVTT times are guarded (0.6069ms)
-✔ short WebVTT clocks gain hours as needed (0.8051ms)
-✔ minimum gap is configurable, inclusive at the limit and respects zero (0.4282ms)
-✔ long-running cues catch nested overlaps and source order is checked separately (0.278ms)
-✔ one-to-one pairing cannot cross and retains the exact partner after a missing cue (0.3608ms)
-✔ extra cues get duration and speed checks, supplementary characters count once (0.215ms)
-✔ invalid thresholds throw instead of silently disabling checks (0.2779ms)
-✔ JSON and CSV identify track and line without exporting captions or file names (0.8592ms)
-✔ the release HTML is reproducible, has two pinned scripts and no external dependencies (6.8275ms)
-✔ size limits are enforced while reading, without trimming the last cue (83.0597ms)
-✔ published example has three pairs, one error and five warnings (0.4296ms)
-✔ pairing agrees with exhaustive search over small tracks, including ties and omissions (8.6016ms)
-✔ parses SRT with BOM, CRLF and keeps cue line evidence (1.5272ms)
-✔ parses VTT identifiers and cue settings, then round-trips them (0.5094ms)
-✔ reports missing, extra, overlap, drift and reading-speed evidence (1.4338ms)
-✔ serializing with a shift never mutates the parsed track (1.4508ms)
-✔ malformed and empty input produces line-numbered parser errors (0.2682ms)
-ℹ tests 27
+Node.js 24.22.3 / 2027-01-01
+node --test --test-reporter=spec test.cjs regression.test.cjs cli.test.cjs shift.test.cjs
+
+✔ the mixed SRT/VTT exercise matches the browser, including related lines
+✔ reports omit paths, identifiers, cue content and original text, even for malformed blocks
+✔ strict mode escalates warnings, with threshold equality allowed
+✔ stdin works on either side and preserves UTF-8 BOM, CRLF and non-ASCII text
+✔ bad flags, paths and encodings fail without a partial report or a path in stderr
+✔ empty or malformed files can never yield a clean report
+✔ a broken block after a valid cue keeps its source location and prevents a partial export
+✔ missing separators, empty captions, invalid clocks and non-positive durations fail
+✔ WebVTT shift touches only real cue timestamps, even with mixed EOL and no final newline
+✔ SRT indices, positions, line endings and UTF-8 BOM survive a shift
+✔ negative timestamps, unsafe shifts and unsupported inline WebVTT times are guarded
+✔ short WebVTT clocks gain hours as needed
+✔ minimum gap is configurable, inclusive at the limit and respects zero
+✔ long-running cues catch nested overlaps and source order is checked separately
+✔ one-to-one pairing cannot cross and retains the exact partner after a missing cue
+✔ extra cues get duration and speed checks, supplementary characters count once
+✔ invalid thresholds throw instead of silently disabling checks
+✔ JSON and CSV identify track and line without exporting captions or file names
+✔ the release HTML is reproducible, has two pinned scripts and no external dependencies
+✔ size limits are enforced while reading, without trimming the last cue
+✔ published example has three pairs, one error and five warnings
+✔ pairing agrees with exhaustive search over small tracks, including ties and omissions
+✔ median preview checks a real copy and detects re-pairing despite identical pair counts
+✔ preview reports and CSV contain metrics but never file names, identifiers or captions
+✔ only timestamp spans change, preserving BOM, CRLF, metadata, identifiers, settings and Unicode
+✔ no pair and zero estimates block automatic shifts but permit a known manual offset
+✔ format, inline timing, negative-time and unsafe values block exports
+✔ manual changes use the original delivery on every run and keep the same thresholds
+✔ losing every pair signals a regression even without a remaining median
+✔ CLI and core preview match for summary, CSV and JSON without altering either file
+✔ CLI manual preview supports stdin, flags worsening shifts in strict mode and blocks negative time
+✔ bad manual offsets and duplicate flags never print partial reports
+✔ parses SRT with BOM, CRLF and keeps cue line evidence
+✔ parses VTT identifiers and cue settings, then round-trips them
+✔ reports missing, extra, overlap, drift and reading-speed evidence
+✔ serializing with a shift never mutates the parsed track
+✔ malformed and empty input produces line-numbered parser errors
+ℹ tests 37
 ℹ suites 0
-ℹ pass 27
+ℹ pass 37
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 2289.7244
