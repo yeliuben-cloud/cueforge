@@ -9,6 +9,8 @@ const help = `CueForge · check two subtitle tracks without copying their text i
   node cli.cjs --strict --max-drift 250 reference.vtt -
 
   --format summary|json|csv   default summary
+  --format bilingual          print checked two-line SRT including subtitle text
+  --delivery-first            put delivery above reference in bilingual SRT
   --preview-shift             recheck a temporary copy using the negative median
   --shift-ms N                preview a manual shift instead, signed integer ms
   --rate FROM TO              same frames at a different playback speed
@@ -42,6 +44,7 @@ function parseArgs(args) {
     if (seen.has(token)) throw Error("Repeated option. See --help.");
     seen.add(token);
     if (token === "--strict") strict = true;
+    else if (token === "--delivery-first") continue;
     else if (token === "--preview-shift") preview = true;
     else if (token === "--rate") {
       try { rate = C.rateChange(args[++i], args[++i]); }
@@ -57,7 +60,7 @@ function parseArgs(args) {
     }
     else if (token === "--format") {
       format = args[++i];
-      if (!["summary", "json", "csv"].includes(format)) throw Error("Invalid format.");
+      if (!["summary", "json", "csv", "bilingual"].includes(format)) throw Error("Invalid format.");
     } else if (limits.has(token)) {
       const [key, min, max] = limits.get(token), value = args[++i];
       if (!/^\d+$/.test(value) || Number(value) < min || Number(value) > max)
@@ -68,7 +71,10 @@ function parseArgs(args) {
   if (paths.length !== 2 || paths.some(p => !p) || paths.every(p => p === "-"))
     throw Error("Supply two tracks. Only one may be stdin. See --help.");
   if (rate && seen.has("--preview-shift")) throw Error("Use --rate with an optional --shift-ms only.");
-  return { paths, format, strict, config, preview, shift, rate };
+  const deliveryFirst = seen.has("--delivery-first");
+  if (deliveryFirst && format !== "bilingual") throw Error("--delivery-first requires --format bilingual.");
+  if (format === "bilingual" && preview) throw Error("Check shifts separately from bilingual export.");
+  return { paths, format, strict, config, preview, shift, rate, deliveryFirst };
 }
 
 async function read(file, track) {
@@ -133,6 +139,18 @@ async function run(args) {
   const ref = await read(opts.paths[0], "Reference");
   const delivery = await read(opts.paths[1], "Delivery");
   const result = C.analyze(ref, delivery, opts.config);
+  if (opts.format === "bilingual") {
+    const plan = C.bilingual(result, opts.deliveryFirst);
+    if (plan.blocked || (opts.strict && (result.stats.warnings || plan.fast))) {
+      console.error("Bilingual export blocked: " + (plan.blocked || "warnings") +
+        (plan.pair ? " at pair " + plan.pair : ""));
+      process.exitCode = 1;
+      return;
+    }
+    if (plan.fast) console.error("Combined CPS over limit: " + plan.fast + " (first pair " + plan.firstFast + ")");
+    process.stdout.write(C.bilingualCopy(plan));
+    return;
+  }
   if (opts.preview) {
     const p = C.previewShift(result, opts.shift, opts.rate);
     const content = opts.format === "json" ? JSON.stringify(p, null, 2) + "\n" :

@@ -2,7 +2,7 @@
 
 Check a translated or retimed subtitle file against a reference before delivery. The Chinese-language interface runs locally in your browser. It works with two UTF-8 SRT or WebVTT files, even if their formats differ.
 
-**[Download CueForge.html](https://github.com/yeliuben-cloud/cueforge/releases/download/v0.4.0/CueForge.html)** · [ZIP and checksums](https://github.com/yeliuben-cloud/cueforge/releases/tag/v0.4.0) · [中文说明](README.zh-CN.md)
+**[Download CueForge.html](https://github.com/yeliuben-cloud/cueforge/releases/download/v0.5.0/CueForge.html)** · [ZIP and checksums](https://github.com/yeliuben-cloud/cueforge/releases/tag/v0.5.0) · [中文说明](README.zh-CN.md)
 
 Open the downloaded HTML in a modern browser. No installation, account or media upload is required. The app makes no network requests. To run the source version, open `index.html` with the JavaScript and CSS files beside it.
 
@@ -14,6 +14,18 @@ Open the downloaded HTML in a modern browser. No installation, account or media 
 4. Choose **平移与帧率** to preview a new copy shifted by the negative median start offset. In the sample, the first cue moves from 1.420 s to 0.720 s. Use **下载平移副本** to save it. A shift moves every delivery cue equally, so the overlap remains.
 
 For real files, select or drop one file into each panel. Adjust the thresholds and click **开始检查**. A change to either input or any threshold invalidates the old results. Files and reports remain in memory until you reload or close the page.
+
+## Make a two-line subtitle file
+
+Choose **试用双语示例**, then **交付轨放上面** to try Chinese above English. Under **合成双语 SRT**, check the first three pairs and the count exceeding the combined reading speed limit. Download **下载双语字幕**. Check every pair against the video and translation before delivery.
+
+```sh
+node cli.cjs --format bilingual --delivery-first examples/dual-en.srt examples/dual-zh.vtt > new-bilingual.srt
+```
+
+This explicit output contains both texts. Use a fresh path. The tool numbers cues from 1 on the original reference clock. It trims each source line, joins lines with one space, and writes UTF-8 with LF. It omits identifiers, position settings, headers and comments. It neither translates speech nor applies the shift preview.
+
+Both tracks must parse cleanly, with no internal overlaps. Every cue needs one partner in order, some time in common and a start offset within `--max-drift`. Plain text only. Angle brackets, markup, entities, some control codes and subtitle escapes block export. The combined file must fit 8 MiB. A failed check exits 1 with empty stdout. Speed uses both lines over the reference duration. `--strict` also blocks input warnings and combined speed warnings. Keep rate and shift options separate.
 
 ## Find the overlap first
 
@@ -62,7 +74,7 @@ The mixed SRT/WebVTT example moves the delivery 700 ms earlier.
 
 **One pairing changed even though the count stayed at three.** Reference line 9 moves from delivery line 11 to line 15. Check this against the video. An overall shift cannot remove an overlap within the same track.
 
-The CLI never writes a subtitle copy. JSON contains both sets of measurements, thresholds, alerts and `pairChanges` with original block line numbers. CSV contains one row per metric and aggregate pair changes. Neither includes filenames, cue text or identifiers. In the browser, **导出复查 JSON** and **下载平移副本** are separate actions. The original review stays visible beneath the preview.
+Shift preview mode prints the comparison only. JSON contains both sets of measurements, thresholds, alerts and `pairChanges` with original block line numbers. CSV contains one row per metric and aggregate pair changes. Neither includes filenames, cue text or identifiers. In the browser, **导出复查 JSON** and **下载平移副本** are separate actions. The original review stays visible beneath the preview.
 
 A shift preview exits 1 for a blocked shift or errors in either scan. With `--strict`, warnings in either scan and preview alerts also trigger 1. Invalid CLI arguments still exit 2. If no pairs exist or the suggestion is zero, use a known manual offset to test a nonzero shift. Manual values override the automatic estimate, including when both flags are supplied. Formatting problems, inline WebVTT timestamps and times below zero still block the copy.
 
@@ -105,7 +117,7 @@ Each track can contain up to 10,000 cues and 8 MiB. Use timestamps with three fr
 Node.js 20 or newer is sufficient for the developer commands. No package installation is needed.
 
 ```sh
-node --test test.cjs regression.test.cjs cli.test.cjs shift.test.cjs rate.test.cjs
+node --test test.cjs regression.test.cjs cli.test.cjs shift.test.cjs rate.test.cjs bilingual.test.cjs
 node build.cjs
 ```
 

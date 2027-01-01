@@ -16,6 +16,7 @@
     <section class="hero">
       <div><h1>对照两条字幕，<em>看清时间差。</em></h1>
         <p class="lede">选择参考轨和交付轨，检查缺段、重叠、时间偏移和阅读速度。字幕仅在当前页面处理。</p>
+        <button id="dualDemo" class="quiet">试用双语示例</button>
       </div>
     </section>
     <section class="drop-grid" aria-label="字幕文件">
@@ -55,6 +56,16 @@
       </div>
       <div id="stats" class="stats" aria-live="polite"></div>
       <p id="guard" hidden></p>
+      <details class="shift-preview" id="dualPanel">
+        <summary>合成双语 SRT</summary>
+        <p>沿用原参考轨的时间。每种语言合成一行，省略原编号、注释和定位参数。请核对译文。下载文件包含两条轨道的正文。</p>
+        <div class="report-actions">
+          <label class="rate-toggle"><input type="checkbox" id="dualFirst">交付轨放上面</label>
+          <button id="dualSave" class="primary" disabled>下载双语字幕</button>
+        </div>
+        <p id="dualStatus" role="status"></p>
+        <pre id="dualText" hidden></pre>
+      </details>
       <section id="shiftPreview" class="shift-preview" aria-label="时间轴复查" hidden>
         <div class="shift-head">
           <div><h3>时间轴复查</h3><p id="shiftAdvice"></p></div>
@@ -103,7 +114,7 @@
       <p class="caption">配对依据时间顺序与重叠程度。请人工核对译文及拆分、合并的字幕。筛选只改变问题明细的显示。JSON 和 CSV 保留全部问题，不含字幕正文与文件名。</p>
     </section>
   </main>
-  <footer><span>CueForge v0.4.0</span><span>离线运行 · 保留原文件</span></footer>
+  <footer><span>CueForge v0.5.0</span><span>离线运行 · 保留原文件</span></footer>
   <script src="core.js"></script>
   <script src="app.js"></script>
 </body>

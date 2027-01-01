@@ -68,6 +68,10 @@ h1 em{font-style:normal;color:var(--blue);display:inline-block}
 .stat.warn b,.finding.warn code,.pair.flag .delta{color:var(--amber)}
 #guard,.shift-preview{font-size:13px;padding:14px 18px;border-radius:12px;line-height:1.6;margin-bottom:15px}
 #guard{border:1px solid #dce3ef;background:#edf1f9;color:#425370}
+#dualDemo{margin-top:12px}
+#dualPanel summary{cursor:pointer;font-weight:700;font-size:15px}
+#dualPanel[open] summary{margin-bottom:8px}
+#dualText{line-height:1.7;font-family:inherit;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;background:#142444;color:white;text-align:center;border-radius:8px;padding:12px;max-height:24em;overflow:auto}
 .shift-preview{background:white;border:1px solid #bcccf3}
 .shift-head,.shift-actions,.shift-controls,.shift-controls label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .shift-head,.shift-actions{justify-content:space-between}

@@ -6,7 +6,7 @@
   else root.CueForge = factory();
 })(this, function () {
   const MAX_CUES = 10000, MAX_BYTES = 8 * 1024 * 1024;
-  const VERSION = "0.4.0";
+  const VERSION = "0.5.0";
   const encoder = new TextEncoder();
   // Source offsets are private. Reports and serialized analysis results need no raw source.
   const sources = new WeakMap();
@@ -415,6 +415,51 @@
     return rows.join("\r\n") + "\r\n";
   }
 
+  // Keep the text-bearing SRT separate from both the review and the export status.
+  const dualTracks = new WeakMap();
+  function bilingual(result, deliveryFirst = false) {
+    const source = reviews.get(result);
+    if (!source || typeof deliveryFirst !== "boolean") throw Error("invalid-track");
+    const stop = (blocked, pair = null) => ({ blocked, pair });
+    const { reference, candidate } = source;
+    if (reference.errors.length || candidate.errors.length) return stop("invalid-track");
+    if (result.rows.length !== reference.cues.length || result.rows.length !== candidate.cues.length)
+      return stop("unpaired");
+    const parts = [];
+    let fast = 0, firstFast = null;
+    for (const [i, row] of result.rows.entries()) {
+      const a = reference.cues[i], b = candidate.cues[i], n = i + 1;
+      if (row.reference !== a || row.candidate !== b) return stop("unpaired", n);
+      if (i && (a.start < reference.cues[i - 1].end || b.start < candidate.cues[i - 1].end))
+        return stop("overlap", n);
+      if (!overlap(a, b) || Math.abs(a.start - b.start) > result.settings.maxDrift)
+        return stop("alignment", n);
+      // Do not silently remove formatting, speaker tags, time codes or direction marks.
+      const lines = [];
+      for (const cue of deliveryFirst ? [b, a] : [a, b]) {
+        if (/[<>\u0000-\u0008\u000b-\u001f\u007f\u2028\u2029]|\{\\|\\[Nnh]|&(?:#\d+|#x[\da-f]+|[a-z]+);/i.test(cue.text))
+          return stop("plain-text", n);
+        lines.push(cue.text.split("\n").map(s => s.trim()).join(" "));
+      }
+      if ((a.length + b.length) * 1000 / (a.end - a.start) > result.settings.maxCps) {
+        fast++;
+        firstFast ??= n;
+      }
+      parts.push(n + "\n" + formatTime(a.start) + " --> " + formatTime(a.end) + "\n" + lines.join("\n"));
+    }
+    const srt = parts.join("\n\n") + "\n";
+    if (encoder.encode(srt).length > MAX_BYTES) return stop("too-large");
+    const checked = parse(srt);
+    if (checked.errors.length || checked.cues.length !== parts.length) return stop("round-trip");
+    const plan = { blocked: null, count: parts.length, deliveryFirst, fast, firstFast };
+    dualTracks.set(plan, srt);
+    return plan;
+  }
+  function bilingualCopy(plan) {
+    if (!dualTracks.has(plan)) throw Error("unavailable");
+    return dualTracks.get(plan);
+  }
+
   function evidence({ severity, code, track, line, relatedLine, value, message }) {
     const relatedTrack = relatedLine === null ? null : ["GAP", "OVERLAP"].includes(code) ? "delivery" : "reference";
     return { severity, code, track, line, relatedTrack, relatedLine, value,
@@ -432,6 +477,6 @@
       return columns.map(key => quote(item[key])).join(",");
     })].join("\r\n") + "\r\n";
   }
-  return { frameRates, rateChange, shiftOptions, previewShift, shiftedCopy, previewCsv,
+  return { bilingual, bilingualCopy, frameRates, rateChange, shiftOptions, previewShift, shiftedCopy, previewCsv,
     MAX_CUES, MAX_BYTES, VERSION, parse, serialize, analyze, report, csv, formatTime, stripTags };
 });

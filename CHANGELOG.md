@@ -1,5 +1,11 @@
 # CueForge releases
 
+## 0.5.0 — 2027-01-01
+
+- Preview and export plain two-line SRT on the reference clock, with a reversible language order and combined reading speed warnings.
+- Require a complete match and block ambiguous markup or internal overlaps. Keep subtitle text out of reports.
+- Add paired English and Chinese examples and matching CLI and browser paths.
+
 ## 0.4.0 — 2027-01-01
 
 - Preview a playback speed change across nine integer and fractional rates. Compute a rational conversion, then optionally shift by integer milliseconds.

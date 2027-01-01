@@ -2,7 +2,7 @@
 
 把已校准的原字幕放在左侧，把翻译稿或重新打轴的版本放在右侧。CueForge 会标出缺段、额外字幕、重叠、时间偏移和阅读速度问题。文件在本机浏览器内处理，无需账号或联网。
 
-**[下载单文件离线版](https://github.com/yeliuben-cloud/cueforge/releases/download/v0.4.0/CueForge.html)** · [下载 ZIP 和校验清单](https://github.com/yeliuben-cloud/cueforge/releases/tag/v0.4.0) · [English](README.md)
+**[下载单文件离线版](https://github.com/yeliuben-cloud/cueforge/releases/download/v0.5.0/CueForge.html)** · [下载 ZIP 和校验清单](https://github.com/yeliuben-cloud/cueforge/releases/tag/v0.5.0) · [English](README.md)
 
 ## 先试一次
 
@@ -12,6 +12,18 @@
 2. 看时间线。蓝色代表参考轨，绿色或橙色代表交付轨。每行按自身起止时间缩放，正值表示交付字幕出现得更晚。
 3. 点 **平移与帧率**。示例的起点偏移中位数为 +700 毫秒，整体向前移 700 毫秒后，首条起点从 1.420 秒变为 0.720 秒。点 **下载平移副本** 保存。整体平移不会消除两条字幕之间的重叠。
 4. 点 **导出 JSON** 或 **导出 CSV**。报告标明问题类型、所属轨道和从 1 开始计算的行号。缺失项会指向参考文件。报告不包含文件名和字幕正文。
+
+## 两条字幕合成一份双语 SRT
+
+点击 **试用双语示例**，勾选 **交付轨放上面** 可让中文在上。**合成双语 SRT** 会展示前三对和两行合计后的阅读速度超限数。点 **下载双语字幕** 另存一份。请结合画面逐条核对配对和译文。
+
+```sh
+node cli.cjs --format bilingual --delivery-first examples/dual-en.srt examples/dual-zh.vtt > new-bilingual.srt
+```
+
+此模式输出两轨正文，请用新文件名。时间来自原参考轨，从 1 重新编号。各行去掉首尾空白后用一个空格拼接，每轨占一行。输出 UTF-8 和 LF，省略原标识、位置、文件头和注释。工具不翻译正文，也不会套用平移预览。
+
+两轨都要能完整解析，各自内部不能重叠。所有字幕必须按顺序一一配对，两段有共同显示时间，且起点偏差不超过 `--max-drift`。只接受纯文本，遇到尖括号、标签、字符实体、部分控制字符或字幕转义符会停止。成品上限 8 MiB。检查失败时退出码为 1，标准输出为空。合并阅读速度以两行总字数除以参考时长计算。`--strict` 遇到原报告警告或合并速度超限也会停止。平移和换帧率请分开执行。
 
 ## 先定位重叠
 
@@ -60,7 +72,7 @@ node cli.cjs examples/reference.srt examples/delivery.vtt --shift-ms 2000 --form
 
 **配对总数相同，其中一组对应关系发生了变化。** 参考轨第 9 行原本对应交付轨第 11 行，平移后对应第 15 行。请结合原视频核对。整体平移也无法消除同轨重叠。
 
-命令行只输出复查结果，不写入字幕副本。JSON 含前后统计、阈值、提醒及 `pairChanges` 中的原字幕块行号。CSV 每个指标一行，带配对变动总数。两者均省略文件名、正文和字幕标识。网页把 **导出复查 JSON** 和 **下载平移副本** 分开，原报告仍保留在下方。
+平移模式的命令行只输出复查结果，不写入字幕副本。JSON 含前后统计、阈值、提醒及 `pairChanges` 中的原字幕块行号。CSV 每个指标一行，带配对变动总数。两者均省略文件名、正文和字幕标识。网页把 **导出复查 JSON** 和 **下载平移副本** 分开，原报告仍保留在下方。
 
 无法生成预览或前后任一检查有错误时，命令行返回 1。`--strict` 还会把前后警告及复查提醒算作失败。参数错误仍返回 2。无法配对或建议为零时，可输入已知的非零偏移量。若同时使用两个选项，以手动偏移为准。格式错误、WebVTT 正文内嵌时间戳和负时间仍会阻止生成副本。
 
@@ -90,7 +102,7 @@ node cli.cjs examples/clock-25.srt examples/clock-24.vtt --rate 24 25 --shift-ms
 
 ## 平移时保留什么
 
-v0.4.0 只替换字幕起止时间，保留 BOM、换行、编号、字幕正文、注释、样式、区域和定位参数。遇到无法解析的字幕块、零时长或逆序字幕时，可以导出报告，暂时不能平移。如果时间会早于零点，或 WebVTT 正文含行内时间戳，工具会解释原因并停止生成副本。
+平移和帧率换算只替换字幕起止时间，保留 BOM、换行、编号、字幕正文、注释、样式、区域和定位参数。遇到无法解析的字幕块、零时长或逆序字幕时，可以导出报告，暂时不能平移。如果时间会早于零点，或 WebVTT 正文含行内时间戳，工具会解释原因并停止生成副本。
 
 工具主要检查时间轴和字幕块结构，不逐项验证 WebVTT 样式和定位语法。请保留原稿，并用视频复核平移后的副本。
 
@@ -99,6 +111,6 @@ v0.4.0 只替换字幕起止时间，保留 BOM、换行、编号、字幕正文
 安装 Node.js 20 或更新版本后，在源码目录执行以下命令即可测试并生成 `dist/CueForge.html`。无需安装其他依赖。
 
 ```sh
-node --test test.cjs regression.test.cjs cli.test.cjs shift.test.cjs rate.test.cjs
+node --test test.cjs regression.test.cjs cli.test.cjs shift.test.cjs rate.test.cjs bilingual.test.cjs
 node build.cjs
 ```

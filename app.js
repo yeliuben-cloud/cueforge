@@ -45,9 +45,14 @@
   }
   const ms = n => n == null ? "—" : (n > 0 ? "+" : "") + Math.round(n) + " ms";
   const clock = t => C.formatTime(t, true).replace(/^00:/, "");
-  let result = null, preview = null;
+  const dualZh = "WEBVTT\n\nintro\n00:01.100 --> 00:03.200\n欢迎来到陶艺工坊。\n\nclay\n00:04.050 --> 00:06.100\n慢慢给陶泥塑形。\n\nwheel\n00:07.000 --> 00:09.400\n稳住转盘。\n";
+  let result = null, preview = null, dual = null;
   function resetReport() {
-    result = null;
+    result = dual = null;
+    $("dualPanel").open = $("dualFirst").checked = false;
+    $("dualSave").disabled = $("dualText").hidden = true;
+    text("dualText", "");
+    text("dualStatus", "");
     clearPreview();
     $("shiftMs").value = "";
     $("useRate").checked = false;
@@ -343,6 +348,43 @@
   $("downloadShift").onclick = () => {
     if (preview?.after && result && !$("shiftPreview").hidden)
       download((preview.rate ? "cueforge-retimed." : "cueforge-shifted.") + tracks.cand.format, C.shiftedCopy(preview), "text/plain;charset=utf-8");
+  };
+  function renderDual() {
+    if (!result || !$("dualPanel").open) return;
+    dual = C.bilingual(result, $("dualFirst").checked);
+    $("dualSave").disabled = $("dualText").hidden = !!dual.blocked;
+    text("dualText", "");
+    if (dual.blocked) {
+      const why = {
+        "invalid-track": "先修复两轨中的字幕格式问题。",
+        "unpaired": "需要所有字幕按原顺序一一配对，请检查缺段或多余段落。",
+        "overlap": "同一轨内存在重叠字幕，请先调整时间。",
+        "alignment": "两轨显示时间无交集，或开始偏移超限。",
+        "plain-text": "仅支持纯文本，请检查标签、实体、转义或控制字符。"
+      };
+      text("dualStatus", (dual.pair ? "第 " + dual.pair + " 对 · " : "") +
+        (why[dual.blocked] || failures[dual.blocked]));
+      return;
+    }
+    text("dualStatus", dual.count + " 对 · 合并后 " + dual.fast + " 条阅读速度超限" +
+      (dual.fast ? "（首个为第 " + dual.firstFast + " 对）" : "") + " · 预览前 " + Math.min(dual.count, 3) + " 对");
+    text("dualText", C.bilingualCopy(dual).split("\n\n", 3).join("\n\n").slice(0, 2400));
+  }
+  $("dualFirst").onchange = $("dualPanel").ontoggle = renderDual;
+  $("dualSave").onclick = () => {
+    if (result && dual && !dual.blocked && $("dualPanel").open)
+      download("cueforge-bilingual.srt", C.bilingualCopy(dual), "text/plain;charset=utf-8");
+  };
+  $("dualDemo").onclick = () => {
+    loadId.ref++;
+    loadId.cand++;
+    setTrack("ref", "dual-en.srt", demoRef);
+    setTrack("cand", "dual-zh.vtt", dualZh);
+    run();
+    if (result) {
+      $("dualPanel").open = true;
+      $("dualPanel").scrollIntoView({ block: "nearest" });
+    }
   };
   $("sampleBtn").onclick = () => {
     loadId.ref++;
