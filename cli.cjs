@@ -16,6 +16,9 @@ const help = `CueForge · check two subtitle tracks without copying their text i
   --rate FROM TO              same frames at a different playback speed
                               e.g. --rate 24 25 or --rate 24000/1001 24
                               optional --shift-ms is applied after scaling
+  --anchors D:R D:R           match two delivery:reference cue starts, positions from 1
+                              e.g. --anchors 1:1 3:3 (separate from shift or rate)
+  --format aligned            print aligned delivery with text, requires --anchors
   --strict                    flag warnings as well as errors
   --max-drift N               maximum start offset in ms (0–5000, default 500)
   --max-cps N                 characters per second (1–100, default 20)
@@ -34,7 +37,7 @@ const limits = new Map([
 
 function parseArgs(args) {
   const paths = [], seen = new Set(), config = {};
-  let rate = null;
+  let rate = null, anchors = null;
   let literal = false, format = "summary", strict = false, preview = false, shift = null;
   for (let i = 0; i < args.length; i++) {
     const token = args[i];
@@ -46,6 +49,11 @@ function parseArgs(args) {
     if (token === "--strict") strict = true;
     else if (token === "--delivery-first") continue;
     else if (token === "--preview-shift") preview = true;
+    else if (token === "--anchors") {
+      anchors = [args[++i], args[++i]];
+      if (!anchors.every(x => /^[1-9]\d{0,5}:[1-9]\d{0,5}$/.test(x))) throw Error("Use --anchors D:R D:R with one-based positions.");
+      preview = true;
+    }
     else if (token === "--rate") {
       try { rate = C.rateChange(args[++i], args[++i]); }
       catch { throw Error("Choose two different frame rates from " + C.frameRates.join(", ")); }
@@ -60,7 +68,7 @@ function parseArgs(args) {
     }
     else if (token === "--format") {
       format = args[++i];
-      if (!["summary", "json", "csv", "bilingual"].includes(format)) throw Error("Invalid format.");
+      if (!["summary", "json", "csv", "bilingual", "aligned"].includes(format)) throw Error("Invalid format.");
     } else if (limits.has(token)) {
       const [key, min, max] = limits.get(token), value = args[++i];
       if (!/^\d+$/.test(value) || Number(value) < min || Number(value) > max)
@@ -71,10 +79,13 @@ function parseArgs(args) {
   if (paths.length !== 2 || paths.some(p => !p) || paths.every(p => p === "-"))
     throw Error("Supply two tracks. Only one may be stdin. See --help.");
   if (rate && seen.has("--preview-shift")) throw Error("Use --rate with an optional --shift-ms only.");
+  if (anchors && (rate || shift !== null || seen.has("--preview-shift")))
+    throw Error("Use --anchors alone without rate or shift flags.");
+  if (format === "aligned" && !anchors) throw Error("--format aligned requires --anchors.");
   const deliveryFirst = seen.has("--delivery-first");
   if (deliveryFirst && format !== "bilingual") throw Error("--delivery-first requires --format bilingual.");
   if (format === "bilingual" && preview) throw Error("Check shifts separately from bilingual export.");
-  return { paths, format, strict, config, preview, shift, rate, deliveryFirst };
+  return { paths, format, strict, config, preview, shift, rate, deliveryFirst, anchors };
 }
 
 async function read(file, track) {
@@ -114,6 +125,11 @@ function summary(result) {
 
 function shiftSummary(p) {
   const lines = ["Shift preview (" + p.mode + ") · " + (p.shiftMs === null ? "n/a" : p.shiftMs + " ms")];
+  if (p.anchors) {
+    const {first:a,last:b}=p.anchors;
+    lines[0] = "Two anchors (ms): "+a.fromMs+" -> "+a.toMs+", "+b.fromMs+" -> "+b.toMs+
+      " · "+p.outside+" cues extend outside the anchor interval";
+  }
   if (p.rate) {
     lines[0] = "Rate preview " + p.rate.from + " -> " + p.rate.to + " fps · " +
       p.rate.numerator + "/" + p.rate.denominator + " of original time · shift " + p.shiftMs + " ms";
@@ -152,7 +168,14 @@ async function run(args) {
     return;
   }
   if (opts.preview) {
-    const p = C.previewShift(result, opts.shift, opts.rate);
+    const p = opts.anchors ? C.previewAnchors(result,...opts.anchors) : C.previewShift(result, opts.shift, opts.rate);
+    if (opts.format === "aligned") {
+      if (p.blocked || p.after.errors || (opts.strict && (p.before.errors || p.before.warnings || p.after.warnings || p.alerts.length))) {
+        console.error("Alignment export blocked: "+(p.blocked || "review findings"));
+        process.exitCode = 1;
+      } else process.stdout.write(C.shiftedCopy(p));
+      return;
+    }
     const content = opts.format === "json" ? JSON.stringify(p, null, 2) + "\n" :
       opts.format === "csv" ? C.previewCsv(p) : shiftSummary(p);
     process.stdout.write(content);

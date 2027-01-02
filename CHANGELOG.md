@@ -1,5 +1,10 @@
 # CueForge releases
 
+## 0.6.0 · 2027-01-02
+
+- Match two cue starts to correct linear drift. Preview extrapolation and changed pairings, then save a checked delivery copy.
+- Add an interactive drift example and CLI parity tests including mixed track formats and exact millisecond rounding.
+
 ## 0.5.0 — 2027-01-01
 
 - Preview and export plain two-line SRT on the reference clock, with a reversible language order and combined reading speed warnings.

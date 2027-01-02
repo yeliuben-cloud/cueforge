@@ -17,6 +17,7 @@
       <div><h1>对照两条字幕，<em>看清时间差。</em></h1>
         <p class="lede">选择参考轨和交付轨，检查缺段、重叠、时间偏移和阅读速度。字幕仅在当前页面处理。</p>
         <button id="dualDemo" class="quiet">试用双语示例</button>
+        <button id="anchorDemo" class="quiet">试用校准示例</button>
       </div>
     </section>
     <section class="drop-grid" aria-label="字幕文件">
@@ -51,7 +52,7 @@
         <div class="report-actions">
           <button id="jsonBtn" class="quiet">导出 JSON</button>
           <button id="csvBtn" class="quiet">导出 CSV</button>
-          <button id="shiftBtn" class="primary" aria-controls="shiftPreview" aria-expanded="false">平移与帧率</button>
+          <button id="shiftBtn" class="primary" aria-controls="shiftPreview" aria-expanded="false">时间轴校准</button>
         </div>
       </div>
       <div id="stats" class="stats" aria-live="polite"></div>
@@ -70,12 +71,17 @@
         <div class="shift-head">
           <div><h3>时间轴复查</h3><p id="shiftAdvice"></p></div>
           <form id="shiftForm" class="shift-controls">
+            <label class="rate-toggle"><input id="useAnchors" type="checkbox" aria-controls="anchorFields">两点校准</label>
+            <span class="rate-fields" id="anchorFields" hidden>
+              <label>第一组 <input id="anchorA" type="text" value="1:1" maxlength="13" autocomplete="off"></label>
+              <label>第二组 <input id="anchorB" type="text" value="3:3" maxlength="13" autocomplete="off"></label>
+            </span>
             <label class="rate-toggle"><input id="useRate" type="checkbox" aria-controls="rateFields">换算帧率</label>
             <span class="rate-fields" id="rateFields" hidden>
               <label>原帧率 <select id="rateFrom"></select></label>
               <label>新帧率 <select id="rateTo"></select></label>
             </span>
-            <label>平移毫秒数 <input id="shiftMs" type="text" maxlength="17" autocomplete="off" placeholder="留空自动估算"></label>
+            <label id="shiftField">平移毫秒数 <input id="shiftMs" type="text" maxlength="17" autocomplete="off" placeholder="留空自动估算"></label>
             <button class="quiet" type="submit">重新预览</button>
             <button class="quiet" type="button" id="autoShift">恢复建议</button>
           </form>
@@ -114,7 +120,7 @@
       <p class="caption">配对依据时间顺序与重叠程度。请人工核对译文及拆分、合并的字幕。筛选只改变问题明细的显示。JSON 和 CSV 保留全部问题，不含字幕正文与文件名。</p>
     </section>
   </main>
-  <footer><span>CueForge v0.5.0</span><span>离线运行 · 保留原文件</span></footer>
+  <footer><span>CueForge v0.6.0</span><span>离线运行 · 保留原文件</span></footer>
   <script src="core.js"></script>
   <script src="app.js"></script>
 </body>

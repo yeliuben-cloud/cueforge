@@ -6,7 +6,7 @@
   else root.CueForge = factory();
 })(this, function () {
   const MAX_CUES = 10000, MAX_BYTES = 8 * 1024 * 1024;
-  const VERSION = "0.5.0";
+  const VERSION = "0.6.0";
   const encoder = new TextEncoder();
   // Source offsets are private. Reports and serialized analysis results need no raw source.
   const sources = new WeakMap();
@@ -132,9 +132,35 @@
     while (y) [x, y] = [y, x % y];
     return { from: left, to: right, numerator: n / x, denominator: m / x };
   }
+  // Pairs are one-based cue positions in file order, never SRT identifiers.
+  function anchorMap(result, first, last) {
+    const tracks = reviews.get(result);
+    if (!tracks) throw Error("invalid-review");
+    function point(pair) {
+      if (typeof pair !== "string" || !/^[1-9]\d{0,5}:[1-9]\d{0,5}$/.test(pair)) throw Error("bad-anchor");
+      const [delivery,reference] = pair.split(":").map(Number);
+      const a = tracks.candidate.cues[delivery - 1], b = tracks.reference.cues[reference - 1];
+      if (!a || !b) throw Error("bad-anchor");
+      return { delivery, reference, fromMs:a.start, toMs:b.start };
+    }
+    const a = point(first), b = point(last);
+    if (a.delivery >= b.delivery || a.reference >= b.reference ||
+        a.fromMs >= b.fromMs || a.toMs >= b.toMs) throw Error("anchor-order");
+    if (a.fromMs === a.toMs && b.fromMs === b.toMs) throw Error("same-anchors");
+    return { first:a, last:b, numerator:b.toMs-a.toMs, denominator:b.fromMs-a.fromMs };
+  }
+  function previewAnchors(result, first, last) {
+    return previewTime(result, null, null, anchorMap(result,first,last));
+  }
   function convert(ms, shift, rate) {
     if (!rate) return ms + shift;
     const d = BigInt(rate.denominator);
+    if (rate.first) {
+      const {toMs,fromMs} = rate.first;
+      const exact = BigInt(toMs)*d + (BigInt(ms)-BigInt(fromMs))*BigInt(rate.numerator);
+      if (exact < 0n) throw Error("negative-time");
+      return Number((exact + d/2n) / d);
+    }
     const scaled = (BigInt(ms) * BigInt(rate.numerator) + d / 2n) / d;
     return Number(scaled + BigInt(shift));
   }
@@ -344,7 +370,11 @@
   }
 
   function previewShift(result, requested = null, rates = null) {
-    const rate = rates === null ? null : rateChange(rates.from, rates.to);
+    return previewTime(result, requested, rates === null ? null : rateChange(rates.from, rates.to), null);
+  }
+
+  function previewTime(result, requested, playback, anchors) {
+    const rate = anchors || playback;
     const { offset, reason } = shiftOptions(result);
     const { reference, candidate } = reviews.get(result);
     const shift = requested ?? (rate ? 0 : offset);
@@ -355,7 +385,13 @@
       settings: { ...result.settings }, before: measurements(result), after: null,
       blocked: null, pairsLost: null, pairsGained: null, pairChanges: [], alerts: []
     };
-    if (rate) {
+    if (anchors) {
+      preview.format = "cueforge-anchors/1";
+      preview.mode = "anchors";
+      preview.anchors = anchors;
+      preview.shiftMs = preview.suggestedMs = preview.range = null;
+      preview.outside = candidate.cues.filter(c => c.start < anchors.first.fromMs || c.end > anchors.last.fromMs).length;
+    } else if (rate) {
       preview.format = "cueforge-rate/1";
       preview.mode = "rate";
       preview.rate = rate;
@@ -406,9 +442,12 @@
 
   function previewCsv(preview) {
     const keys = Object.keys(preview.before);
-    const extra = preview.rate ? ",sourceRate,targetRate,numerator,denominator" : "";
+    const a = preview.anchors;
+    const extra = a ? ",delivery1,reference1,sourceMs1,targetMs1,delivery2,reference2,sourceMs2,targetMs2,outside" :
+      preview.rate ? ",sourceRate,targetRate,numerator,denominator" : "";
     const rate = preview.rate;
-    const fields = rate ? ["fps " + rate.from, "fps " + rate.to, rate.numerator, rate.denominator] : [];
+    const fields = a ? [a.first.delivery,a.first.reference,a.first.fromMs,a.first.toMs,
+      a.last.delivery,a.last.reference,a.last.fromMs,a.last.toMs,preview.outside] : rate ? ["fps " + rate.from, "fps " + rate.to, rate.numerator, rate.denominator] : [];
     const rows = ["mode,shiftMs,blocked,metric,before,after,pairsLost,pairsGained,alerts" + extra];
     for (const k of keys) rows.push([preview.mode, preview.shiftMs, preview.blocked, k, preview.before[k],
       preview.after?.[k], preview.pairsLost, preview.pairsGained, preview.alerts.join("|"), ...fields].join(","));
@@ -477,6 +516,6 @@
       return columns.map(key => quote(item[key])).join(",");
     })].join("\r\n") + "\r\n";
   }
-  return { bilingual, bilingualCopy, frameRates, rateChange, shiftOptions, previewShift, shiftedCopy, previewCsv,
+  return { previewAnchors, bilingual, bilingualCopy, frameRates, rateChange, shiftOptions, previewShift, shiftedCopy, previewCsv,
     MAX_CUES, MAX_BYTES, VERSION, parse, serialize, analyze, report, csv, formatTime, stripTags };
 });

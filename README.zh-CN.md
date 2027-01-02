@@ -2,7 +2,7 @@
 
 把已校准的原字幕放在左侧，把翻译稿或重新打轴的版本放在右侧。CueForge 会标出缺段、额外字幕、重叠、时间偏移和阅读速度问题。文件在本机浏览器内处理，无需账号或联网。
 
-**[下载单文件离线版](https://github.com/yeliuben-cloud/cueforge/releases/download/v0.5.0/CueForge.html)** · [下载 ZIP 和校验清单](https://github.com/yeliuben-cloud/cueforge/releases/tag/v0.5.0) · [English](README.md)
+**[下载单文件离线版](https://github.com/yeliuben-cloud/cueforge/releases/download/v0.6.0/CueForge.html)** · [下载 ZIP 和校验清单](https://github.com/yeliuben-cloud/cueforge/releases/tag/v0.6.0) · [English](README.md)
 
 ## 先试一次
 
@@ -10,7 +10,7 @@
 
 1. 点 **载入示例**。默认设置下，3 条参考字幕与 4 条交付字幕配成 3 对，会看到 1 个错误、5 个警告。
 2. 看时间线。蓝色代表参考轨，绿色或橙色代表交付轨。每行按自身起止时间缩放，正值表示交付字幕出现得更晚。
-3. 点 **平移与帧率**。示例的起点偏移中位数为 +700 毫秒，整体向前移 700 毫秒后，首条起点从 1.420 秒变为 0.720 秒。点 **下载平移副本** 保存。整体平移不会消除两条字幕之间的重叠。
+3. 点 **时间轴校准**。示例的起点偏移中位数为 +700 毫秒，整体向前移 700 毫秒后，首条起点从 1.420 秒变为 0.720 秒。点 **下载平移副本** 保存。整体平移不会消除两条字幕之间的重叠。
 4. 点 **导出 JSON** 或 **导出 CSV**。报告标明问题类型、所属轨道和从 1 开始计算的行号。缺失项会指向参考文件。报告不包含文件名和字幕正文。
 
 ## 两条字幕合成一份双语 SRT
@@ -52,7 +52,7 @@ node cli.cjs --help
 
 ## 在保存前复查整条字幕
 
-点 **平移与帧率** 后，工具会重新解析临时副本，用原阈值重新配对并比较统计。输入带正负号的整数毫秒数再点 **重新预览**，负数提前、正数延后。点 **恢复建议** 可回到起点偏移中位数取整后的反向平移量。每次都从原交付轨开始，反复预览不会累加偏移。
+点 **时间轴校准** 后，工具会重新解析临时副本，用原阈值重新配对并比较统计。输入带正负号的整数毫秒数再点 **重新预览**，负数提前、正数延后。点 **恢复建议** 可回到起点偏移中位数取整后的反向平移量。每次都从原交付轨开始，反复预览不会累加偏移。
 
 ```sh
 node cli.cjs examples/reference.srt examples/delivery.vtt --preview-shift
@@ -76,11 +76,26 @@ node cli.cjs examples/reference.srt examples/delivery.vtt --shift-ms 2000 --form
 
 无法生成预览或前后任一检查有错误时，命令行返回 1。`--strict` 还会把前后警告及复查提醒算作失败。参数错误仍返回 2。无法配对或建议为零时，可输入已知的非零偏移量。若同时使用两个选项，以手动偏移为准。格式错误、WebVTT 正文内嵌时间戳和负时间仍会阻止生成副本。
 
+## 校正逐渐增大的时间差
+
+点**试用校准示例**。[交付轨](examples/drift.vtt)开头比[参考轨](examples/reference.srt)慢 300 毫秒，到第三条慢了 600 毫秒。把第一条和第三条的起点对齐后，中间一条也会对齐，起点偏移中位数从 450 毫秒降到 0。
+
+```sh
+node cli.cjs examples/reference.srt examples/drift.vtt --anchors 1:1 3:3 --format json
+node cli.cjs examples/reference.srt examples/drift.vtt --anchors 1:1 3:3 --format aligned > aligned.vtt
+```
+
+检查自己的文件时，在**时间轴校准**中勾选**两点校准**。两组都填写 `交付轨序号:参考轨序号`，按出现顺序从 1 开始计数，忽略原字幕编号。每组应对应同一句话的起点，前后两组的序号和起点都必须递增。点**重新预览**，检查配对变化后再点**下载校准副本**。此模式与固定平移、帧率换算分开使用。
+
+两点确定一条直线，所有起止时间都按这条线换算，只在最后四舍五入到毫秒。`outside` 计算部分或全部落在两点以外的条数，含第二个校准点之后的尾段。请复核首尾。剪掉场景或中途插播时，一条直线无法校准全片。
+
+`--format aligned` 输出含交付轨正文的原格式副本，请重定向到新文件。负时间、时长归零或校准后仍有错误都会阻止导出。命令行加 `--strict` 后，原报告中的错误、任一报告的警告或配对提醒也会阻止导出。JSON 和 CSV 预览不含正文。
+
 ## 同一批画面换了播放速度
 
 适用于画面帧数相同、播放速度改变的两版素材。若转码只是改变帧率，片长和播放速度没变，就不用按比例换算。先核实剪辑版本与实际片长。
 
-将 [clock-25.srt](examples/clock-25.srt) 作为参考轨，[clock-24.vtt](examples/clock-24.vtt) 作为交付轨。点 **开始检查 → 平移与帧率**，勾选**换算帧率**，选择 24 → 25。平移毫秒数留空，点**重新预览**。起点偏移中位数从 +1,000 毫秒变为 0，最后结束时间从 32.500 秒变为 31.200 秒。检查阅读速度和配对变化后，可点**下载变速副本**。
+将 [clock-25.srt](examples/clock-25.srt) 作为参考轨，[clock-24.vtt](examples/clock-24.vtt) 作为交付轨。点 **开始检查 → 时间轴校准**，勾选**换算帧率**，选择 24 → 25。平移毫秒数留空，点**重新预览**。起点偏移中位数从 +1,000 毫秒变为 0，最后结束时间从 32.500 秒变为 31.200 秒。检查阅读速度和配对变化后，可点**下载变速副本**。
 
 ```sh
 node cli.cjs examples/clock-25.srt examples/clock-24.vtt --rate 24 25
@@ -111,6 +126,6 @@ node cli.cjs examples/clock-25.srt examples/clock-24.vtt --rate 24 25 --shift-ms
 安装 Node.js 20 或更新版本后，在源码目录执行以下命令即可测试并生成 `dist/CueForge.html`。无需安装其他依赖。
 
 ```sh
-node --test test.cjs regression.test.cjs cli.test.cjs shift.test.cjs rate.test.cjs bilingual.test.cjs
+node --test test.cjs regression.test.cjs cli.test.cjs shift.test.cjs rate.test.cjs bilingual.test.cjs anchors.test.cjs
 node build.cjs
 ```

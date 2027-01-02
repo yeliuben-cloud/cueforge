@@ -24,6 +24,9 @@
     "no-pairs": "没有可用于估算的配对。可输入已知偏移量再预览。",
     "zero-shift": "平移量为零，无需生成副本。可输入其他偏移量再预览。",
     "collapsed-cue": "换算后有字幕时长不足 1 毫秒，已停止导出。",
+    "bad-anchor": "请填写存在的交付轨序号:参考轨序号，例如 1:1，按出现顺序从 1 开始。",
+    "anchor-order": "第二组的序号和起点都必须晚于第一组。",
+    "same-anchors": "两处时间已一致，无需校准。",
     "bad-rate": "请选择两个不同的帧率。",
     "round-trip": "复查无法还原原始字幕结构，已停止导出。",
     "invalid-track": "请先修复字幕格式再平移。",
@@ -55,7 +58,10 @@
     text("dualStatus", "");
     clearPreview();
     $("shiftMs").value = "";
-    $("useRate").checked = false;
+    $("useRate").checked = $("useAnchors").checked = false;
+    $("useRate").disabled = $("shiftField").hidden = false;
+    $("anchorFields").hidden = true;
+    $("anchorA").value = "1:1"; $("anchorB").value = "3:3";
     $("rateFrom").value = "24";
     $("rateTo").value = "25";
     $("rateFields").hidden = true;
@@ -66,7 +72,7 @@
     text("issueCount", "");
     $("report").hidden = $("shiftPreview").hidden = $("notice").hidden = true;
     $("shiftBtn").setAttribute("aria-expanded", "false");
-    text("shiftBtn", "平移与帧率");
+    text("shiftBtn", "时间轴校准");
     $("emptyState").hidden = false;
     const ready = !!(tracks.ref && tracks.cand);
     $("runBtn").disabled = !ready;
@@ -221,6 +227,16 @@
     $("shiftBtn").disabled = !!reason;
     $("guard").hidden = !reason;
     text("guard", failures[reason] || "");
+    const anchored = $("useAnchors").checked;
+    $("anchorFields").hidden = !anchored;
+    $("shiftField").hidden = $("useRate").disabled = anchored;
+    if (anchored) {
+      $("useRate").checked = false;
+      $("rateFields").hidden = true;
+      text("downloadShift","下载校准副本");
+      text("shiftAdvice","选取两处内容相同的字幕。每组填 交付轨序号:参考轨序号（按出现顺序从 1 开始）。例如 1:1 和 3:3。校准会延伸到整条轨道。");
+      return;
+    }
     const converting = $("useRate").checked;
     $("rateFields").hidden = !converting;
     $("shiftMs").placeholder = converting ? "留空为 0" : "留空自动估算";
@@ -234,11 +250,13 @@
   function runPreview() {
     clearPreview();
     if (!result) return;
-    const input = $("shiftMs").value.trim();
+    const anchored = $("useAnchors").checked;
+    const input = anchored ? "" : $("shiftMs").value.trim();
     try {
       if (input && !/^[+-]?\d+$/.test(input)) throw Error("bad-shift");
       const rate = $("useRate").checked ? { from: $("rateFrom").value, to: $("rateTo").value } : null;
-      preview = C.previewShift(result, input ? Number(input) : null, rate);
+      preview = anchored ? C.previewAnchors(result, $("anchorA").value.trim(), $("anchorB").value.trim()) :
+        C.previewShift(result, input ? Number(input) : null, rate);
       if (preview.blocked) throw Error(preview.blocked);
     } catch (error) {
       $("shiftStatus").className = "attention";
@@ -247,15 +265,17 @@
     }
     $("downloadShift").disabled = $("previewJson").disabled = false;
     const p = preview, cue = tracks.cand.cues[0];
+    if (p.anchors && p.after.errors) $("downloadShift").disabled = true;
     const status = p.alerts.map(code => alerts[code]).join("、");
     $("shiftStatus").className = status ? "attention" : "";
-    text("shiftText", p.rate ? p.rate.from + " → " + p.rate.to + " fps · 额外平移 " + ms(p.shiftMs) +
+    text("shiftText", p.anchors ? "两点校准 · "+clock(p.anchors.first.fromMs)+" → "+clock(p.anchors.first.toMs)+
+      " · "+clock(p.anchors.last.fromMs)+" → "+clock(p.anchors.last.toMs) : p.rate ? p.rate.from + " → " + p.rate.to + " fps · 额外平移 " + ms(p.shiftMs) +
       " · 首条起点 " + clock(p.range.firstBefore) + " → " + clock(p.range.firstAfter) :
       (p.mode === "manual" ? "手动" : "建议") + "平移 " + ms(p.shiftMs) +
       " · 首条起点 " + clock(cue.start) + " → " + clock(cue.start + p.shiftMs));
-    text("shiftDetail", (status ? status + "，请核对时间线。" : "") +
+    text("shiftDetail", (p.anchors && p.after.errors ? "校准后仍有错误，已暂停导出字幕。" : "") + (status ? status + "，请核对时间线。" : "") +
       "原配对解除 " + p.pairsLost + " 组，新增 " + p.pairsGained + " 组。" +
-      (p.rate ? "末尾时间 " + clock(p.range.endBefore) + " → " + clock(p.range.endAfter) +
+      (p.anchors ? "有 "+p.outside+" 条字幕部分或全部在两点之外，请复查片头、片尾和阅读速度。" : p.rate ? "末尾时间 " + clock(p.range.endBefore) + " → " + clock(p.range.endAfter) +
         "。变速会影响时长与阅读速度，请核对完整报告。" : "整体平移不会改变字幕时长和同轨重叠。"));
     const show = n => n == null ? "—" : String(Number(n.toFixed(2)));
     for (const [key, label] of Object.entries(shiftLabels)) {
@@ -328,7 +348,7 @@
     const box = $("shiftPreview");
     box.hidden = !box.hidden;
     $("shiftBtn").setAttribute("aria-expanded", String(!box.hidden));
-    $("shiftBtn").textContent = box.hidden ? "平移与帧率" : "收起复查";
+    $("shiftBtn").textContent = box.hidden ? "时间轴校准" : "收起复查";
     if (!box.hidden && !preview) runPreview();
   };
   $("shiftForm").onsubmit = event => { event.preventDefault(); runPreview(); };
@@ -337,17 +357,18 @@
     for (const value of C.frameRates) $(id).append(new Option(value, value));
     $(id).onchange = () => $("shiftMs").oninput();
   }
-  $("useRate").onchange = () => { prepareShift(); $("shiftMs").oninput(); };
+  $("anchorA").oninput = $("anchorB").oninput = $("shiftMs").oninput;
+  $("useAnchors").onchange = $("useRate").onchange = () => { prepareShift(); $("shiftMs").oninput(); };
   $("autoShift").onclick = () => {
-    $("shiftMs").value = ""; $("useRate").checked = false; prepareShift(); runPreview();
+    $("shiftMs").value = ""; $("useAnchors").checked = $("useRate").checked = false; prepareShift(); runPreview();
   };
   $("previewJson").onclick = () => {
     if (preview?.after && !$("shiftPreview").hidden)
-      download(preview.rate ? "cueforge-rate-preview.json" : "cueforge-shift-preview.json", JSON.stringify(preview, null, 2) + "\n", "application/json");
+      download(preview.anchors ? "cueforge-anchor-preview.json" : preview.rate ? "cueforge-rate-preview.json" : "cueforge-shift-preview.json", JSON.stringify(preview, null, 2) + "\n", "application/json");
   };
   $("downloadShift").onclick = () => {
-    if (preview?.after && result && !$("shiftPreview").hidden)
-      download((preview.rate ? "cueforge-retimed." : "cueforge-shifted.") + tracks.cand.format, C.shiftedCopy(preview), "text/plain;charset=utf-8");
+    if (preview?.after && !(preview.anchors && preview.after.errors) && result && !$("shiftPreview").hidden)
+      download((preview.anchors ? "cueforge-aligned." : preview.rate ? "cueforge-retimed." : "cueforge-shifted.") + tracks.cand.format, C.shiftedCopy(preview), "text/plain;charset=utf-8");
   };
   function renderDual() {
     if (!result || !$("dualPanel").open) return;
@@ -374,6 +395,22 @@
   $("dualSave").onclick = () => {
     if (result && dual && !dual.blocked && $("dualPanel").open)
       download("cueforge-bilingual.srt", C.bilingualCopy(dual), "text/plain;charset=utf-8");
+  };
+  $("anchorDemo").onclick = () => {
+    loadId.ref++;
+    loadId.cand++;
+    setTrack("ref", "reference.srt", demoRef);
+    setTrack("cand", "drift.vtt", "WEBVTT\n\narrival\n00:01.300 --> 00:03.610 align:start\n欢迎来到陶艺工作室。\n\nshaping\n00:04.450 --> 00:06.550\n慢慢把陶土捏成碗形。\n\nwheel\n00:07.600 --> 00:10.225\n让转盘保持匀速。\n");
+    run();
+    if (result) {
+      $("useAnchors").checked = true;
+      prepareShift();
+      $("shiftPreview").hidden = false;
+      $("shiftBtn").setAttribute("aria-expanded", "true");
+      text("shiftBtn","收起复查");
+      runPreview();
+      $("shiftPreview").scrollIntoView({block:"nearest"});
+    }
   };
   $("dualDemo").onclick = () => {
     loadId.ref++;

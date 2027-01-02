@@ -157,6 +157,9 @@ footer{border-top:1px solid var(--line);padding-block:20px;font-size:12px;color:
 .rate-fields:not([hidden]){display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .rate-toggle input{width:17px;height:17px;accent-color:var(--ink)}
 .shift-controls{min-width:0}
+#anchorFields input{width:8.5em;max-width:100%;font:inherit;color:inherit;background:white;border:1px solid var(--line);border-radius:7px;padding:7px 8px}
+#shiftField[hidden],#anchorFields[hidden]{display:none}
+#anchorFields input:focus-visible{outline:3px solid #5986fb;outline-offset:2px}
 .shift-controls select:focus-visible{outline:3px solid #5986fb;outline-offset:3px}
 .shift-controls select,.filter-row select{font:inherit;font-size:13px;min-width:0;max-width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:7px;color:var(--ink);background:white}
 .filter-row select:focus-visible{outline:3px solid #5986fb;outline-offset:2px}

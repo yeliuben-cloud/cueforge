@@ -2,7 +2,7 @@
 
 Check a translated or retimed subtitle file against a reference before delivery. The Chinese-language interface runs locally in your browser. It works with two UTF-8 SRT or WebVTT files, even if their formats differ.
 
-**[Download CueForge.html](https://github.com/yeliuben-cloud/cueforge/releases/download/v0.5.0/CueForge.html)** · [ZIP and checksums](https://github.com/yeliuben-cloud/cueforge/releases/tag/v0.5.0) · [中文说明](README.zh-CN.md)
+**[Download CueForge.html](https://github.com/yeliuben-cloud/cueforge/releases/download/v0.6.0/CueForge.html)** · [ZIP and checksums](https://github.com/yeliuben-cloud/cueforge/releases/tag/v0.6.0) · [中文说明](README.zh-CN.md)
 
 Open the downloaded HTML in a modern browser. No installation, account or media upload is required. The app makes no network requests. To run the source version, open `index.html` with the JavaScript and CSS files beside it.
 
@@ -11,7 +11,7 @@ Open the downloaded HTML in a modern browser. No installation, account or media 
 1. Click **载入示例**. With the default settings you should see 3 matched pairs, 1 error and 5 warnings. The last two delivery cues overlap.
 2. Read the two bars on each row. Blue is the reference. Green or amber is the delivery. Each row has its own time scale. A positive start offset means the delivery cue begins later.
 3. Choose **导出 JSON** or **导出 CSV** for a report. Both formats identify the source track and one-based line number. A missing caption points to the reference. No caption text or file names are included in reports.
-4. Choose **平移与帧率** to preview a new copy shifted by the negative median start offset. In the sample, the first cue moves from 1.420 s to 0.720 s. Use **下载平移副本** to save it. A shift moves every delivery cue equally, so the overlap remains.
+4. Choose **时间轴校准** to preview a new copy shifted by the negative median start offset. In the sample, the first cue moves from 1.420 s to 0.720 s. Use **下载平移副本** to save it. A shift moves every delivery cue equally, so the overlap remains.
 
 For real files, select or drop one file into each panel. Adjust the thresholds and click **开始检查**. A change to either input or any threshold invalidates the old results. Files and reports remain in memory until you reload or close the page.
 
@@ -54,7 +54,7 @@ Pass the reference first. One track may be `-` for stdin. The CLI accepts `--max
 
 ## Check a proposed shift before delivery
 
-Choose **平移与帧率** to re-parse a temporary copy, pair the two tracks again and compare the metrics. Enter a signed number of milliseconds and choose **重新预览** to test another offset. A negative value moves cues earlier. **恢复建议** returns to the negative rounded median. Each preview starts from the original delivery, even after several edits.
+Choose **时间轴校准** to re-parse a temporary copy, pair the two tracks again and compare the metrics. Enter a signed number of milliseconds and choose **重新预览** to test another offset. A negative value moves cues earlier. **恢复建议** returns to the negative rounded median. Each preview starts from the original delivery, even after several edits.
 
 ```sh
 node cli.cjs examples/reference.srt examples/delivery.vtt --preview-shift
@@ -78,11 +78,26 @@ Shift preview mode prints the comparison only. JSON contains both sets of measur
 
 A shift preview exits 1 for a blocked shift or errors in either scan. With `--strict`, warnings in either scan and preview alerts also trigger 1. Invalid CLI arguments still exit 2. If no pairs exist or the suggestion is zero, use a known manual offset to test a nonzero shift. Manual values override the automatic estimate, including when both flags are supplied. Formatting problems, inline WebVTT timestamps and times below zero still block the copy.
 
+## Correct a steadily growing delay
+
+Choose **试用校准示例**. The [delivery](examples/drift.vtt) initially trails the [reference](examples/reference.srt) by 300 ms. At cue 3 the delay has grown to 600 ms. Matching those two starts corrects the middle cue too, taking the median offset from 450 ms to zero.
+
+```sh
+node cli.cjs examples/reference.srt examples/drift.vtt --anchors 1:1 3:3 --format json
+node cli.cjs examples/reference.srt examples/drift.vtt --anchors 1:1 3:3 --format aligned > aligned.vtt
+```
+
+In **时间轴校准 → 两点校准**, enter two `delivery:reference` pairs. Count from 1 in file order, ignoring the displayed IDs. Both positions and start times must increase. Check that each pair represents the same spoken moment. Choose **重新预览**, inspect the new pairings and use **下载校准副本**. This mode works independently of a fixed shift or frame-rate conversion.
+
+The line through the two starts applies to every endpoint. Times use integer fractions with one rounding to the nearest millisecond, half up. `outside` counts cues extending beyond either anchor, including the tail of the last one. Review the ends. A single line cannot repair cuts or missing scenes.
+
+`--format aligned` includes the delivery dialogue and preserves its source format. Use a fresh output name. The copy is blocked if the transform fails, any duration collapses or errors remain. Under `--strict`, earlier errors, warnings in either scan or alerts also block the CLI copy. The JSON and CSV previews omit dialogue.
+
 ## Change playback speed for the same frames
 
 Use this when the same sequence of frames plays at a different rate. A video re-encoded at a different frame rate with unchanged running time needs no such conversion. Check the actual cut and its duration first.
 
-Load [clock-25.srt](examples/clock-25.srt) as the reference and [clock-24.vtt](examples/clock-24.vtt) as the delivery. Click **开始检查 → 平移与帧率**, enable **换算帧率** and select 24 → 25. Leave the shift empty and choose **重新预览**. The median start offset goes from +1,000 ms to 0. The last end moves from 32.500 s to 31.200 s. Review reading speed and pair changes, then use **下载变速副本** to save a copy.
+Load [clock-25.srt](examples/clock-25.srt) as the reference and [clock-24.vtt](examples/clock-24.vtt) as the delivery. Click **开始检查 → 时间轴校准**, enable **换算帧率** and select 24 → 25. Leave the shift empty and choose **重新预览**. The median start offset goes from +1,000 ms to 0. The last end moves from 32.500 s to 31.200 s. Review reading speed and pair changes, then use **下载变速副本** to save a copy.
 
 ```sh
 node cli.cjs examples/clock-25.srt examples/clock-24.vtt --rate 24 25
@@ -117,7 +132,7 @@ Each track can contain up to 10,000 cues and 8 MiB. Use timestamps with three fr
 Node.js 20 or newer is sufficient for the developer commands. No package installation is needed.
 
 ```sh
-node --test test.cjs regression.test.cjs cli.test.cjs shift.test.cjs rate.test.cjs bilingual.test.cjs
+node --test test.cjs regression.test.cjs cli.test.cjs shift.test.cjs rate.test.cjs bilingual.test.cjs anchors.test.cjs
 node build.cjs
 ```
 
